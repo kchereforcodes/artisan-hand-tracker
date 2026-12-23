@@ -49,6 +49,7 @@ video {
 
 canvas {
   pointer-events: none;
+  transform: scaleX (-1);
 }
 
 button {
@@ -206,12 +207,8 @@ function updateGesture(raw) {
 }
 
 function resizeCanvas() {
-  const rect = video.getBoundingClientRect();
-
-  canvas.width = Math.round(rect.width);
-  canvas.height = Math.round(rect.height);
-
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
 }
 
 async function startCamera() {
@@ -301,9 +298,6 @@ function detect() {
       const drawing = new DrawingUtils(ctx);
 
       // Mirror landmarks to match the selfie camera.
-      ctx.save();
-      ctx.translate(rect.width, 0);
-      ctx.scale(-1, 1);
 
       drawing.drawConnectors(
         landmarks,
@@ -323,8 +317,6 @@ function detect() {
           radius: 3
         }
       );
-
-      ctx.restore();
 
       const result = classifyHand(landmarks);
 
