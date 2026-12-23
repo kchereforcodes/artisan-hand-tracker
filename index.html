@@ -44,6 +44,7 @@ video, canvas {
 
 video {
   transform: scaleX(-1);
+  object-fit: fill;
 }
 
 canvas {
@@ -206,12 +207,11 @@ function updateGesture(raw) {
 
 function resizeCanvas() {
   const rect = video.getBoundingClientRect();
-  const dpr = window.devicePixelRatio || 1;
 
-  canvas.width = Math.round(rect.width * dpr);
-  canvas.height = Math.round(rect.height * dpr);
+  canvas.width = Math.round(rect.width);
+  canvas.height = Math.round(rect.height);
 
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 
 async function startCamera() {
