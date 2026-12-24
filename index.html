@@ -97,6 +97,7 @@
 <body>
 
   <h1>ARTISAN</h1>
+
   <p class="subtitle">
     Adaptive Robotic Technology for Independent Skill and Artistic Needs
   </p>
@@ -140,9 +141,9 @@
 
     const connections = HandLandmarker.HAND_CONNECTIONS;
 
-    // -----------------------------------
-    // CROCHET CIRCLE TRACKING VARIABLES
-    // -----------------------------------
+    // ===================================
+    // CROCHET CIRCLE VARIABLES
+    // ===================================
 
     let circlePoints = [];
     let circleTurn = 0;
@@ -156,9 +157,9 @@
     const MIN_CIRCLE_PATH = 0.15;
     const MAX_CIRCLE_TIME = 3000;
 
-    // -----------------------------------
+    // ===================================
     // INITIALIZE MEDIAPIPE
-    // -----------------------------------
+    // ===================================
 
     async function initializeTracker() {
 
@@ -175,6 +176,7 @@
             "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
           delegate: "GPU"
         },
+
         runningMode: "VIDEO",
         numHands: 1
       });
@@ -183,9 +185,9 @@
       details.textContent = "Waiting for camera permission.";
     }
 
-    // -----------------------------------
+    // ===================================
     // START CAMERA
-    // -----------------------------------
+    // ===================================
 
     async function startCamera() {
 
@@ -199,6 +201,7 @@
 
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: false,
+
           video: {
             facingMode: "user",
             width: { ideal: 640 },
@@ -237,10 +240,10 @@
       }
     }
 
-    // -----------------------------------
+    // ===================================
     // CANVAS ALIGNMENT
-    // KEEP THIS WORKING VERSION
-    // -----------------------------------
+    // KEEP THIS VERSION UNCHANGED
+    // ===================================
 
     function resizeCanvas() {
 
@@ -252,9 +255,9 @@
       canvas.height = video.videoHeight;
     }
 
-    // -----------------------------------
+    // ===================================
     // BASIC HAND CALCULATIONS
-    // -----------------------------------
+    // ===================================
 
     function fingerIsUp(landmarks, tip, pip) {
 
@@ -269,37 +272,161 @@
       return Math.sqrt(dx * dx + dy * dy);
     }
 
-    // -----------------------------------
-    // CROCHET STARTING POSE
-    // -----------------------------------
+    // ===================================
+    // FINGER POSITION CHECK
+    // ===================================
 
-    function isCrochetPose(landmarks) {
+    function getFingerPositions(landmarks) {
 
-      const indexUp = fingerIsUp(landmarks, 8, 6);
-      const middleUp = fingerIsUp(landmarks, 12, 10);
-      const ringUp = fingerIsUp(landmarks, 16, 14);
-      const pinkyUp = fingerIsUp(landmarks, 20, 18);
+      return {
+        indexUp: fingerIsUp(landmarks, 8, 6),
+        middleUp: fingerIsUp(landmarks, 12, 10),
+        ringUp: fingerIsUp(landmarks, 16, 14),
+        pinkyUp: fingerIsUp(landmarks, 20, 18)
+      };
+    }
+
+    // ===================================
+    // THUMB POSITION CLASSIFICATION
+    // ===================================
+
+    function isThumbExtended(landmarks) {
 
       const thumbTip = landmarks[4];
-      const middleMcp = landmarks[9];
-      const ringMcp = landmarks[13];
+      const thumbMcp = landmarks[2];
+      const indexMcp = landmarks[5];
 
-      const thumbFolded =
-        distance(thumbTip, middleMcp) < 0.30 ||
-        distance(thumbTip, ringMcp) < 0.25;
+      const palmWidth = distance(
+        landmarks[5],
+        landmarks[17]
+      );
+
+      const thumbSpread = distance(
+        thumbTip,
+        indexMcp
+      );
+
+      const thumbLength = distance(
+        thumbTip,
+        thumbMcp
+      );
 
       return (
-        indexUp &&
-        !middleUp &&
-        !ringUp &&
-        !pinkyUp &&
-        thumbFolded
+        thumbSpread > palmWidth * 0.75 &&
+        thumbLength > palmWidth * 0.25
       );
     }
 
-    // -----------------------------------
-    // CLOCKWISE CIRCLE DETECTION
-    // -----------------------------------
+    function isThumbFoldedOver(landmarks) {
+
+      const thumbTip = landmarks[4];
+
+      const middleMcp = landmarks[9];
+      const ringMcp = landmarks[13];
+      const pinkyMcp = landmarks[17];
+
+      const palmWidth = distance(
+        landmarks[5],
+        landmarks[17]
+      );
+
+      const nearCurledFingers =
+        Math.min(
+          distance(thumbTip, middleMcp),
+          distance(thumbTip, ringMcp),
+          distance(thumbTip, pinkyMcp)
+        );
+
+      return nearCurledFingers < palmWidth * 0.75;
+    }
+
+    // ===================================
+    // L SIGN: HOOK GRIP COMMAND
+    // ===================================
+
+    function isLSign(landmarks) {
+
+      const fingers = getFingerPositions(landmarks);
+
+      const otherFingersCurled =
+        !fingers.middleUp &&
+        !fingers.ringUp &&
+        !fingers.pinkyUp;
+
+      return (
+        fingers.indexUp &&
+        otherFingersCurled &&
+        isThumbExtended(landmarks)
+      );
+    }
+
+    // ===================================
+    // CROCHET STARTING POSE
+    // ===================================
+
+    function isCrochetPose(landmarks) {
+
+      const fingers = getFingerPositions(landmarks);
+
+      const otherFingersCurled =
+        !fingers.middleUp &&
+        !fingers.ringUp &&
+        !fingers.pinkyUp;
+
+      return (
+        fingers.indexUp &&
+        otherFingersCurled &&
+        isThumbFoldedOver(landmarks)
+      );
+    }
+
+    // ===================================
+    // REGULAR GESTURE CLASSIFIER
+    // ===================================
+
+    function classifyGesture(landmarks) {
+
+      const fingers = getFingerPositions(landmarks);
+
+      const allFingersUp =
+        fingers.indexUp &&
+        fingers.middleUp &&
+        fingers.ringUp &&
+        fingers.pinkyUp;
+
+      const allFourDown =
+        !fingers.indexUp &&
+        !fingers.middleUp &&
+        !fingers.ringUp &&
+        !fingers.pinkyUp;
+
+      const thumbExtended =
+        isThumbExtended(landmarks);
+
+      if (allFingersUp) {
+        return "OPEN";
+      }
+
+      if (allFourDown && !thumbExtended) {
+        return "FIST";
+      }
+
+      // L sign has an extended thumb.
+      if (isLSign(landmarks)) {
+        return "L SIGN (H)";
+      }
+
+      // Crochet pose is a separate starting position.
+      if (isCrochetPose(landmarks)) {
+        return "CROCHET READY";
+      }
+
+      return "UNRECOGNIZED";
+    }
+
+    // ===================================
+    // RESET CROCHET TRACKING
+    // ===================================
 
     function resetCircle() {
 
@@ -308,6 +435,10 @@
       circlePathLength = 0;
       circleStartTime = 0;
     }
+
+    // ===================================
+    // CLOCKWISE CIRCLE DETECTOR
+    // ===================================
 
     function trackClockwiseCircle(x, y) {
 
@@ -320,7 +451,6 @@
       if (now - circleStartTime > MAX_CIRCLE_TIME) {
 
         resetCircle();
-
         circleStartTime = now;
       }
 
@@ -337,7 +467,6 @@
 
       const movement = distance(current, last);
 
-      // Ignore tiny movements caused by tracking noise.
       if (movement < 0.004) {
         return false;
       }
@@ -360,11 +489,7 @@
         const cross = v1x * v2y - v1y * v2x;
         const dot = v1x * v2x + v1y * v2y;
 
-        const turn = Math.atan2(cross, dot);
-
-        // Positive turning direction is clockwise
-        // in the mirrored camera view.
-        circleTurn += turn;
+        circleTurn += Math.atan2(cross, dot);
       }
 
       const xs = circlePoints.map(point => point.x);
@@ -375,7 +500,10 @@
 
       const first = circlePoints[0];
 
-      const closureDistance = distance(first, current);
+      const closureDistance = distance(
+        first,
+        current
+      );
 
       const completed =
         circleTurn >= MIN_CIRCLE_TURN &&
@@ -388,8 +516,6 @@
         return true;
       }
 
-      // Keep enough points to track the gesture,
-      // while preventing unlimited memory growth.
       if (circlePoints.length > 180) {
         resetCircle();
       }
@@ -397,47 +523,9 @@
       return false;
     }
 
-    // -----------------------------------
-    // RECOGNIZE REGULAR GESTURES
-    // -----------------------------------
-
-    function classifyGesture(landmarks) {
-
-      const indexUp = fingerIsUp(landmarks, 8, 6);
-      const middleUp = fingerIsUp(landmarks, 12, 10);
-      const ringUp = fingerIsUp(landmarks, 16, 14);
-      const pinkyUp = fingerIsUp(landmarks, 20, 18);
-
-      const thumbTip = landmarks[4];
-      const indexMcp = landmarks[5];
-
-      const thumbExtended =
-        distance(thumbTip, indexMcp) > 0.25;
-
-      const otherFourDown =
-        !indexUp &&
-        !middleUp &&
-        !ringUp &&
-        !pinkyUp;
-
-      if (indexUp && middleUp && ringUp && pinkyUp) {
-        return "OPEN";
-      }
-
-      if (otherFourDown && !thumbExtended) {
-        return "FIST";
-      }
-
-      if (indexUp && !middleUp && !ringUp && !pinkyUp) {
-        return "L SIGN";
-      }
-
-      return "UNRECOGNIZED";
-    }
-
-    // -----------------------------------
+    // ===================================
     // STABLE GESTURE RECOGNITION
-    // -----------------------------------
+    // ===================================
 
     function updateGesture(gesture) {
 
@@ -457,13 +545,14 @@
       ) {
 
         stableGesture = candidateGesture;
+
         gestureText.textContent = stableGesture;
       }
     }
 
-    // -----------------------------------
+    // ===================================
     // MAIN DETECTION LOOP
-    // -----------------------------------
+    // ===================================
 
     function detect() {
 
@@ -517,15 +606,13 @@
             }
           );
 
-          // --------------------------------
-          // CHECK CROCHET STARTING POSITION
-          // --------------------------------
+          // CROCHET POSE HAS PRIORITY OVER L SIGN.
+          // The thumb position distinguishes them.
 
           if (isCrochetPose(landmarks)) {
 
             if (!circleLatched) {
 
-              // Use mirrored screen coordinates.
               const fingertipX = 1 - landmarks[8].x;
               const fingertipY = landmarks[8].y;
 
@@ -539,23 +626,26 @@
                 circleLatched = true;
 
                 status.textContent = "GESTURE DETECTED";
-                gestureText.textContent = "CROCHET MOVEMENT (S)";
+
+                gestureText.textContent =
+                  "CROCHET MOVEMENT (S)";
+
                 details.textContent =
                   "Clockwise circle completed.";
 
                 candidateGesture = "";
                 candidateFrames = 0;
                 stableGesture = "";
+
               } else {
 
                 status.textContent = "CROCHET READY";
 
-                updateGesture(
-                  "CROCHET READY - DRAW CLOCKWISE"
-                );
+                gestureText.textContent =
+                  "DRAW ONE CLOCKWISE CIRCLE";
 
                 details.textContent =
-                  "Tracking index fingertip movement.";
+                  "Tracking index fingertip.";
               }
 
             } else {
@@ -566,12 +656,12 @@
                 "CROCHET MOVEMENT (S)";
 
               details.textContent =
-                "Return to another hand position to rearm.";
+                "Leave the starting pose to rearm.";
             }
 
           } else {
 
-            // Leaving the crochet pose rearms the detector.
+            // Leaving the crochet pose resets the detector.
             circleLatched = false;
             resetCircle();
 
@@ -607,9 +697,9 @@
       requestAnimationFrame(detect);
     }
 
-    // -----------------------------------
+    // ===================================
     // START BUTTON
-    // -----------------------------------
+    // ===================================
 
     startButton.addEventListener("click", startCamera);
 
