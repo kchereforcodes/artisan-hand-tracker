@@ -354,14 +354,13 @@
         distance(landmarks[4], landmarks[12]);
 
       if (
-        fourCurled &&
-        (
-          thumbToIndexTip < 0.18 ||
-          thumbToMiddleTip < 0.18
-        )
-      ) {
-        return "HALF HEART";
-      }
+  fourCurled &&
+  thumbToIndexTip < 0.10 &&
+  thumbToMiddleTip < 0.14 &&
+  distance(landmarks[4], landmarks[5]) > 0.08
+) {
+  return "HALF HEART";
+}
 
       if (indexUp && middleUp && ringUp && pinkyUp) {
         return "OPEN";
