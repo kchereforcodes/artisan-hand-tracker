@@ -17,7 +17,11 @@ body {
   text-align: center;
 }
 
-h1 { color: #65c9ff; letter-spacing: 3px; }
+h1 {
+  color: #65c9ff;
+  letter-spacing: 3px;
+}
+
 .subtitle { color: #a9bac7; }
 
 .camera {
@@ -84,7 +88,6 @@ button:disabled { opacity: 0.4; }
   border: 1px solid #365064;
   border-radius: 12px;
 }
-
 </style>
 </head>
 
@@ -107,7 +110,6 @@ Adaptive Robotic Technology for Independent Skill and Artistic Needs
 
 <div class="panel">
   <h3>GESTURES</h3>
-  <p>Recognition is automatic. No calibration required.</p>
   <p>OPEN (O)</p>
   <p>CLOSED FIST (C)</p>
   <p>L SIGN (H)</p>
@@ -135,10 +137,9 @@ const startButton = document.getElementById("startButton");
 
 let tracker = null;
 let previousVideoTime = -1;
-
 let smoothedLandmarks = null;
 
-const SMOOTHING = 0.55;
+const SMOOTHING = 0.25;
 
 // GESTURE STATE
 
@@ -146,7 +147,7 @@ let candidateGesture = "";
 let candidateFrames = 0;
 let stableGesture = "";
 
-const GESTURE_FRAMES = 3;
+const GESTURE_FRAMES = 1;
 
 // CROCHET STATE
 
@@ -235,7 +236,7 @@ async function startCamera() {
   }
 }
 
-// KEEP ORIGINAL CAMERA ALIGNMENT
+// CAMERA ALIGNMENT
 
 function resizeCanvas() {
 
@@ -277,7 +278,7 @@ function normalize(v) {
   };
 }
 
-// SMOOTH LANDMARKS
+// SMOOTH VISUAL LANDMARKS
 
 function smoothLandmarks(landmarks) {
 
@@ -305,8 +306,6 @@ function smoothLandmarks(landmarks) {
 }
 
 // FINGER EXTENSION
-// Compare fingertip distance from its MCP with PIP distance.
-// The wrist direction is deliberately not used.
 
 function fingerIsExtended(landmarks, tip, pip, mcp) {
 
@@ -334,7 +333,6 @@ function getFingers(landmarks) {
 }
 
 // THUMB DIRECTION
-// Compare thumb tip position with its base in the hand's palm-local frame.
 
 function getThumbDirection(landmarks) {
 
@@ -377,21 +375,13 @@ function classifyGesture(landmarks) {
 
   const { index, middle, ring, pinky } = fingers;
 
-  // OPEN HAND
-
   if (index && middle && ring && pinky) {
     return "OPEN (O)";
   }
 
-  // CLOSED FIST
-
   if (!index && !middle && !ring && !pinky) {
     return "CLOSED FIST (C)";
   }
-
-  // L SIGN:
-  // Index extended, other three fingers curled,
-  // thumb extended outward.
 
   if (
     index &&
@@ -402,10 +392,6 @@ function classifyGesture(landmarks) {
   ) {
     return "L SIGN (H)";
   }
-
-  // CROCHET READY:
-  // Index extended, other three curled,
-  // thumb folded over the fingers.
 
   if (
     index &&
@@ -421,7 +407,6 @@ function classifyGesture(landmarks) {
 }
 
 // CROCHET STARTING POSE
-// A relaxed threshold and no requirement for an exact wrist angle.
 
 function isCrochetPose(landmarks) {
 
@@ -558,9 +543,13 @@ function detect() {
 
     if (results.landmarks && results.landmarks.length > 0) {
 
-      const landmarks = smoothLandmarks(
-        results.landmarks[0]
-      );
+      // RAW LANDMARKS FOR FAST RECOGNITION
+
+      const rawLandmarks = results.landmarks[0];
+
+      // SMOOTHED LANDMARKS FOR THE VISUAL OVERLAY
+
+      const landmarks = smoothLandmarks(rawLandmarks);
 
       const drawing = new DrawingUtils(ctx);
 
@@ -580,15 +569,15 @@ function detect() {
         }
       );
 
-      // CROCHET MOVEMENT ALREADY STARTED
+      // CROCHET MOVEMENT
 
       if (crochetTracking) {
 
-        // Only the index fingertip matters now.
-        // No thumb or hand-shape checks.
+        // Only the index fingertip matters.
+        // No thumb or other finger checks.
 
-        const x = 1 - landmarks[8].x;
-        const y = landmarks[8].y;
+        const x = 1 - rawLandmarks[8].x;
+        const y = rawLandmarks[8].y;
 
         const completed = trackCircle(x, y);
 
@@ -619,18 +608,16 @@ function detect() {
         }
       }
 
-      // WAIT UNTIL THE STARTING POSE IS RECOGNIZED
+      // WAIT FOR CROCHET STARTING POSE
 
       else if (!crochetLatched) {
 
-        if (isCrochetPose(landmarks)) {
+        if (isCrochetPose(rawLandmarks)) {
 
           crochetFrames++;
 
           status.textContent = "CROCHET READY";
           gestureText.textContent = "DRAW CLOCKWISE";
-
-          // Only a brief confirmation is required.
 
           if (crochetFrames >= 2) {
 
@@ -647,7 +634,7 @@ function detect() {
 
           crochetFrames = 0;
 
-          const gesture = classifyGesture(landmarks);
+          const gesture = classifyGesture(rawLandmarks);
 
           updateGesture(gesture);
 
@@ -658,11 +645,11 @@ function detect() {
         }
       }
 
-      // WAIT FOR THE USER TO RETURN TO A DIFFERENT POSE
+      // REARM AFTER LEAVING CROCHET POSE
 
       else {
 
-        if (!isCrochetPose(landmarks)) {
+        if (!isCrochetPose(rawLandmarks)) {
 
           crochetLatched = false;
 
