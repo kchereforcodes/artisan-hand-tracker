@@ -670,6 +670,7 @@
 
     const CIRCLE_TIMEOUT = 3500;
     const CIRCLE_COOLDOWN = 900;
+    const DISPLAY_TIME = 2000;
 
     const connections = HandLandmarker.HAND_CONNECTIONS;
 
@@ -927,19 +928,45 @@
 
     // CROCHET ACTION
     function completeCrochet() {
-      console.log("COMMAND: S");
+  crochetCount++;
 
-      status.textContent = "CROCHET MOVEMENT";
-      gestureText.textContent = "SINGLE CROCHET COMPLETED";
+  console.log("COMMAND: S");
+  console.log("Single crochet number:", crochetCount);
+
+  status.textContent = "CROCHET MOVEMENT";
+
+  gestureText.textContent =
+    "SINGLE CROCHET COMPLETED";
+
+  counter.textContent =
+    `Single Crochets Completed: ${crochetCount}`;
+
+  counter.style.fontSize = "28px";
+  counter.style.color = "#00E5FF";
+
+  details.textContent =
+    "Crochet command recognized.";
+
+  circlePoints = [];
+
+  circleCooldown =
+    performance.now() + CIRCLE_COOLDOWN;
+
+  setTimeout(() => {
+    if (
+      hookMode &&
+      gestureText.textContent ===
+      "SINGLE CROCHET COMPLETED"
+    ) {
+      status.textContent = "HOOK GRIP ACTIVE";
+      gestureText.textContent =
+        "DRAW CLOCKWISE AGAIN";
+
       details.textContent =
-        "Hook grip remains active. Draw another clockwise circle to repeat.";
-
-      // Reset so another circle can be detected.
-      circlePoints = [];
-
-      circleCooldown =
-        performance.now() + CIRCLE_COOLDOWN;
+        "Ready for the next single crochet.";
     }
+  }, DISPLAY_TIME);
+}
 
     function detect() {
       if (!tracker || video.readyState < 2) {
