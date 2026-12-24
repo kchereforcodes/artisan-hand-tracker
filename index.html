@@ -334,180 +334,162 @@
     }
 
     function classifyGesture(landmarks) {
-      const indexUp = fingerExtended(landmarks, 5, 6, 8);
-      const middleUp = fingerExtended(landmarks, 9, 10, 12);
-      const ringUp = fingerExtended(landmarks, 13, 14, 16);
-      const pinkyUp = fingerExtended(landmarks, 17, 18, 20);
+  const indexUp = fingerExtended(landmarks, 5, 6, 8);
+  const middleUp = fingerExtended(landmarks, 9, 10, 12);
+  const ringUp = fingerExtended(landmarks, 13, 14, 16);
+  const pinkyUp = fingerExtended(landmarks, 17, 18, 20);
 
-      const indexCurled = fingerCurled(landmarks, 5, 6, 8);
-      const middleCurled = fingerCurled(landmarks, 9, 10, 12);
-      const ringCurled = fingerCurled(landmarks, 13, 14, 16);
-      const pinkyCurled = fingerCurled(landmarks, 17, 18, 20);
+  const indexCurled = fingerCurled(landmarks, 5, 6, 8);
+  const middleCurled = fingerCurled(landmarks, 9, 10, 12);
+  const ringCurled = fingerCurled(landmarks, 13, 14, 16);
+  const pinkyCurled = fingerCurled(landmarks, 17, 18, 20);
 
-      const fourCurled =
-        indexCurled &&
-        middleCurled &&
-        ringCurled &&
-        pinkyCurled;
+  const fourCurled =
+    indexCurled && middleCurled &&
+    ringCurled && pinkyCurled;
 
-      const allFourUp =
-        indexUp &&
-        middleUp &&
-        ringUp &&
-        pinkyUp;
+  const upCount =
+    [indexUp, middleUp, ringUp, pinkyUp]
+      .filter(Boolean).length;
 
-      const thumbTip = landmarks[4];
-      const thumbBase = landmarks[2];
-      const thumbJoint = landmarks[3];
+  const thumbTip = landmarks[4];
+  const thumbBase = landmarks[2];
+  const thumbJoint = landmarks[3];
 
-      const palmWidth = distance(landmarks[5], landmarks[17]);
+  const palmWidth = distance(landmarks[5], landmarks[17]);
+  const thumbLength = distance(thumbBase, thumbTip);
 
-      const thumbAngle = jointAngle(
-        thumbBase,
-        thumbJoint,
-        thumbTip
-      );
+  const thumbAngle = jointAngle(
+    thumbBase,
+    thumbJoint,
+    thumbTip
+  );
 
-      const thumbLength = distance(thumbBase, thumbTip);
+  const thumbSpread =
+    distance(thumbTip, landmarks[5]) > palmWidth * 0.45;
 
-      const indexMCP = landmarks[5];
-      const indexTip = landmarks[8];
+  // TWO-FINGER HEART
+  if (
+    fourCurled &&
+    distance(landmarks[8], landmarks[12]) < 0.12
+  ) {
+    return "TWO FINGER HEART";
+  }
 
-      const thumbToIndexMCP =
-        distance(thumbTip, indexMCP);
+  // OPEN HAND — RELAXED DETECTION
+  if (upCount >= 3 && thumbSpread) {
+    return "OPEN";
+  }
 
-      const thumbToIndexTip =
-        distance(thumbTip, indexTip);
+  // L SIGN
+  if (
+    indexUp &&
+    !middleUp &&
+    !ringUp &&
+    !pinkyUp
+  ) {
+    return "L SIGN";
+  }
 
-      // TWO-FINGER HEART — PRESERVED
-      if (
-        fourCurled &&
-        distance(landmarks[8], landmarks[12]) < 0.12
-      ) {
-        return "TWO FINGER HEART";
-      }
+  // HALF HEART
+  const halfHeartThumb =
+    thumbLength > palmWidth * 0.45 &&
+    thumbAngle > 95 &&
+    thumbAngle < 170 &&
+    distance(thumbTip, landmarks[5]) > palmWidth * 0.35 &&
+    distance(thumbTip, landmarks[8]) > palmWidth * 0.40;
 
-      // OPEN HAND
-      if (allFourUp) {
-        return "OPEN";
-      }
+  if (fourCurled && halfHeartThumb) {
+    return "HALF HEART";
+  }
 
-      // L SIGN — HOOK GRIP COMMAND
-      if (
-        indexUp &&
-        !middleUp &&
-        !ringUp &&
-        !pinkyUp
-      ) {
-        return "L SIGN";
-      }
+  // CLOSED FIST
+  if (fourCurled) {
+    return "FIST";
+  }
 
-      // HALF HEART
-      // Thumb is extended away from the curled fingers
-      // and does not rest alongside the index finger.
-      const halfHeartThumb =
-        thumbLength > palmWidth * 0.45 &&
-        thumbAngle > 95 &&
-        thumbAngle < 170 &&
-        thumbToIndexMCP > palmWidth * 0.35 &&
-        thumbToIndexTip > palmWidth * 0.40;
-
-      if (fourCurled && halfHeartThumb) {
-        return "HALF HEART";
-      }
-
-      // CLOSED FIST
-      // Thumb remains alongside the outside of the index finger.
-      if (fourCurled) {
-        return "FIST";
-      }
-
-      return "UNRECOGNIZED";
-    }
+  return "UNRECOGNIZED";
+}
 
     // GESTURE STABILITY AND RESET
     function updateGesture(gesture) {
-      if (gesture === candidateGesture) {
-        candidateFrames++;
-      } else {
-        candidateGesture = gesture;
-        candidateFrames = 1;
-      }
+  if (gesture === candidateGesture) {
+    candidateFrames++;
+  } else {
+    candidateGesture = gesture;
+    candidateFrames = 1;
+  }
 
-      const requiredFrames =
-        candidateGesture === "OPEN"
-          ? OPEN_STABLE_FRAMES
-          : STABLE_FRAMES;
+  const requiredFrames =
+    candidateGesture === "OPEN"
+      ? OPEN_STABLE_FRAMES
+      : STABLE_FRAMES;
 
-      if (
-        candidateFrames < requiredFrames ||
-        stableGesture === candidateGesture
-      ) {
-        return;
-      }
+  if (
+    candidateFrames < requiredFrames ||
+    stableGesture === candidateGesture
+  ) {
+    return;
+  }
 
-      stableGesture = candidateGesture;
+  stableGesture = candidateGesture;
 
-      // OPEN HAND ALWAYS CLEARS THE HEART DISPLAY
-      if (stableGesture === "OPEN") {
-        heartDisplayUntil = 0;
-        heartAnimation.classList.remove("show");
-        resetWaveTracking();
+  // OPEN HAND RESET
+  if (stableGesture === "OPEN") {
+    heartDisplayUntil = 0;
+    heartAnimation.classList.remove("show");
 
-        if (hookMode) {
-          status.textContent = "HOOK GRIP ACTIVE";
-          gestureText.textContent =
-            "ARTISAN HOLDING HOOK — DRAW CLOCKWISE";
-          details.textContent =
-            "Ready for the next single crochet.";
-        } else {
-          status.textContent = "HAND DETECTED";
-          gestureText.textContent = "OPEN";
-          details.textContent = "Open hand recognized.";
-        }
+    resetWaveTracking();
 
-        return;
-      }
+    status.textContent = hookMode
+      ? "HOOK GRIP ACTIVE"
+      : "HAND DETECTED";
 
-      if (stableGesture === "L SIGN" && !hookMode) {
-        hookMode = true;
-        resetCircle();
+    gestureText.textContent = hookMode
+      ? "ARTISAN HOLDING HOOK — DRAW CLOCKWISE"
+      : "OPEN HAND DETECTED";
 
-        status.textContent = "HOOK GRIP ACTIVE";
-        gestureText.textContent =
-          "ARTISAN HOLDING HOOK — DRAW CLOCKWISE";
+    details.textContent = hookMode
+      ? "Ready for the next single crochet."
+      : "Open hand recognized. Previous gesture cleared.";
 
-        details.textContent =
-          "Ready for the first single crochet.";
+    return;
+  }
 
-        console.log("COMMAND: H");
-        return;
-      }
+  if (stableGesture === "L SIGN" && !hookMode) {
+    hookMode = true;
+    resetCircle();
 
-      if (
-        stableGesture === "TWO FINGER HEART" ||
-        stableGesture === "HALF HEART"
-      ) {
-        triggerHeart(stableGesture);
-        return;
-      }
+    status.textContent = "HOOK GRIP ACTIVE";
+    gestureText.textContent =
+      "ARTISAN HOLDING HOOK — DRAW CLOCKWISE";
 
-      if (stableGesture === "FIST") {
-        status.textContent = "FIST DETECTED";
-        gestureText.textContent = "FIST";
-        details.textContent =
-          "Closed fist recognized.";
-        return;
-      }
+    details.textContent =
+      "Ready for the first single crochet.";
 
-      if (
-        !hookMode &&
-        performance.now() >= helloUntil &&
-        performance.now() >= heartDisplayUntil
-      ) {
-        gestureText.textContent = stableGesture;
-      }
-    }
+    console.log("COMMAND: H");
+    return;
+  }
+
+  if (
+    stableGesture === "TWO FINGER HEART" ||
+    stableGesture === "HALF HEART"
+  ) {
+    triggerHeart(stableGesture);
+    return;
+  }
+
+  if (stableGesture === "FIST") {
+    status.textContent = "FIST DETECTED";
+    gestureText.textContent = "FIST";
+    details.textContent = "Closed fist recognized.";
+    return;
+  }
+
+  if (!hookMode) {
+    gestureText.textContent = stableGesture;
+  }
+}
 
     // HEART RECOGNIZED
     function triggerHeart(type) {
