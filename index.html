@@ -189,8 +189,18 @@
       console.warn("Could not restore crochet count:", error);
     }
 
-    counter.textContent =
-      `Single Crochets Completed: ${crochetCount}`;
+    function updateCounterDisplay() {
+      counter.textContent =
+        `Single Crochets Completed: ${crochetCount}`;
+    }
+
+    function getReadyMessage() {
+      return crochetCount === 0
+        ? "Ready for crochet."
+        : "Ready for next stitch.";
+    }
+
+    updateCounterDisplay();
 
     // CROCHET TRACKING
     let circlePoints = [];
@@ -518,7 +528,7 @@
           : "OPEN HAND DETECTED";
 
         details.textContent = hookMode
-          ? `Ready for the next single crochet. Completed: ${crochetCount}`
+          ? getReadyMessage()
           : "Open hand recognized. Previous gesture cleared.";
 
         return;
@@ -533,8 +543,7 @@
         gestureText.textContent =
           "ARTISAN HOLDING HOOK — DRAW CLOCKWISE";
 
-        details.textContent =
-          `Ready for the next single crochet. Completed: ${crochetCount}`;
+        details.textContent = "Ready for crochet.";
 
         console.log("COMMAND: H");
         return;
@@ -707,7 +716,7 @@
       lastCirclePointTime = 0;
     }
 
-    // CLOCKWISE CIRCLE TRACKING
+    // CLOCKWISE CIRCLE TRACKING — UNCHANGED
     function trackClockwiseCircle(landmarks) {
       if (!hookMode) return;
 
@@ -754,7 +763,7 @@
       checkCircleCompletion();
     }
 
-    // CIRCLE RECOGNITION
+    // CIRCLE RECOGNITION — UNCHANGED
     function checkCircleCompletion() {
       if (circlePoints.length < CIRCLE_MIN_POINTS) return;
 
@@ -833,6 +842,7 @@
       // Prevent duplicate completions.
       if (performance.now() < circleCooldown) return;
 
+      // ONLY THIS FUNCTION INCREMENTS THE COUNTER.
       crochetCount++;
 
       // SAVE COUNTER
@@ -849,15 +859,13 @@
       console.log("Single crochet number:", crochetCount);
 
       status.textContent = "CROCHET MOVEMENT";
-      gestureText.textContent = "SINGLE CROCHET COMPLETED";
+      gestureText.textContent = "SINGLE CROCHET COMPLETED!";
 
-      counter.textContent =
-        `Single Crochets Completed: ${crochetCount}`;
+      updateCounterDisplay();
 
       counter.style.color = "#00E5FF";
 
-      details.textContent =
-        `Crochet ${crochetCount} completed! Draw another clockwise circle.`;
+      details.textContent = "Ready for next stitch.";
 
       resetCircle();
 
@@ -941,8 +949,7 @@
               gestureText.textContent =
                 "ARTISAN HOLDING HOOK — DRAW CLOCKWISE";
 
-              details.textContent =
-                `Ready for the next single crochet. Completed: ${crochetCount}`;
+              details.textContent = getReadyMessage();
             }
           } else if (
             now >= helloUntil &&
