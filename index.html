@@ -7,9 +7,7 @@
   <title>ARTISAN Hand Tracker</title>
 
   <style>
-    * {
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
 
     body {
       margin: 0;
@@ -114,7 +112,6 @@
     Adaptive Robotic Technology for Independent Skill and Artistic Needs
   </p>
 
-  <!-- ONE CAMERA SCREEN ONLY -->
   <div class="camera">
     <video id="video" autoplay playsinline muted></video>
     <canvas id="canvas"></canvas>
@@ -122,13 +119,9 @@
 
   <div id="status">INITIALIZING</div>
 
-  <div id="gesture">
-    Waiting for camera...
-  </div>
+  <div id="gesture">Waiting for camera...</div>
 
-  <div id="details">
-    Hand tracking not started.
-  </div>
+  <div id="details">Hand tracking not started.</div>
 
   <div id="counter">
     Single Crochets Completed: 0
@@ -172,7 +165,7 @@
     const CIRCLE_TIMEOUT = 3500;
     const CIRCLE_COOLDOWN = 900;
 
-    // WAVE DETECTION VARIABLES
+    // WAVE VARIABLES
     let waveDirection = 0;
     let waveExtremeX = null;
     let waveLastX = null;
@@ -322,7 +315,10 @@
       ) {
         stableGesture = candidateGesture;
 
-        if (!hookMode && performance.now() >= helloUntil) {
+        if (
+          !hookMode &&
+          performance.now() >= helloUntil
+        ) {
           gestureText.textContent = stableGesture;
         }
 
@@ -355,8 +351,7 @@
       waveMaxX = -Infinity;
     }
 
-    // DETECT OPEN-PALM LEFT-RIGHT WAVING
-    // Runs independently of crochet mode.
+    // OPEN-PALM WAVE DETECTION
     function trackWave(landmarks, gesture) {
       const now = performance.now();
 
@@ -369,7 +364,6 @@
         return;
       }
 
-      // Use the center of the palm for steadier tracking.
       const palmCenter = landmarks[9];
       const x = 1 - palmCenter.x;
 
@@ -398,7 +392,6 @@
 
       const delta = x - waveLastX;
 
-      // Ignore tiny tracking fluctuations.
       if (Math.abs(delta) > 0.008) {
         const newDirection = delta > 0 ? 1 : -1;
 
@@ -441,16 +434,12 @@
       console.log("COMMAND: WAVE");
 
       status.textContent = "ARTISAN WAVING";
-
       gestureText.textContent = "HELLO!";
 
       details.textContent =
         "ARTISAN is waving hello.";
 
-      // Keep HELLO visible briefly.
       helloUntil = now + HELLO_DURATION;
-
-      // Prevent one continuous wave from triggering repeatedly.
       waveCooldownUntil = now + WAVE_COOLDOWN;
 
       resetWaveTracking();
@@ -541,7 +530,6 @@
       const averageRadius = (width + height) / 4;
 
       const isClockwise = totalAngle > 5.0;
-
       const enoughMovement = pathLength > 0.12;
 
       const circleIsClosed =
@@ -557,7 +545,7 @@
       }
     }
 
-    // EVERY RECOGNIZED CLOCKWISE CIRCLE
+    // SINGLE CROCHET COMPLETED
     function completeCrochet() {
       crochetCount++;
 
@@ -627,15 +615,22 @@
 
           updateGesture(gesture);
 
-          // WAVE DETECTION WORKS EVEN IN CROCHET MODE.
+          // WAVE DETECTION ALWAYS RUNS.
           trackWave(landmarks, gesture);
 
+          // IMPORTANT FIX:
+          // OPEN PALM PAUSES CROCHET TRACKING.
+          // Old circle points are discarded immediately.
           if (hookMode) {
-            trackClockwiseCircle(landmarks);
+            if (gesture === "OPEN") {
+              circlePoints = [];
+            } else {
+              trackClockwiseCircle(landmarks);
+            }
           }
 
           if (performance.now() < helloUntil) {
-            // Preserve HELLO while the greeting is displayed.
+            // Keep HELLO visible.
           }
 
           else if (!hookMode) {
