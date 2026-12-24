@@ -97,7 +97,9 @@
 <body>
 
   <h1>ARTISAN</h1>
-  <p class="subtitle">Adaptive Robotic Technology for Independent Skill and Artistic Needs</p>
+  <p class="subtitle">
+    Adaptive Robotic Technology for Independent Skill and Artistic Needs
+  </p>
 
   <div class="camera">
     <video id="video" autoplay playsinline muted></video>
@@ -115,8 +117,7 @@
     import {
       FilesetResolver,
       HandLandmarker,
-      DrawingUtils,
-      HandLandmarker as HandConnections
+      DrawingUtils
     } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
 
     const video = document.getElementById("video");
@@ -130,6 +131,7 @@
 
     let tracker = null;
     let previousVideoTime = -1;
+
     let stableGesture = "";
     let candidateGesture = "";
     let candidateFrames = 0;
@@ -138,7 +140,28 @@
 
     const connections = HandLandmarker.HAND_CONNECTIONS;
 
+    // -----------------------------------
+    // CROCHET CIRCLE TRACKING VARIABLES
+    // -----------------------------------
+
+    let circlePoints = [];
+    let circleTurn = 0;
+    let circlePathLength = 0;
+    let circleStartTime = 0;
+    let circleLatched = false;
+
+    const MIN_CIRCLE_TURN = 5.2;
+    const MIN_CIRCLE_WIDTH = 0.04;
+    const MIN_CIRCLE_HEIGHT = 0.04;
+    const MIN_CIRCLE_PATH = 0.15;
+    const MAX_CIRCLE_TIME = 3000;
+
+    // -----------------------------------
+    // INITIALIZE MEDIAPIPE
+    // -----------------------------------
+
     async function initializeTracker() {
+
       status.textContent = "LOADING MODEL";
       details.textContent = "Preparing MediaPipe...";
 
@@ -160,8 +183,14 @@
       details.textContent = "Waiting for camera permission.";
     }
 
+    // -----------------------------------
+    // START CAMERA
+    // -----------------------------------
+
     async function startCamera() {
+
       try {
+
         startButton.disabled = true;
 
         if (!tracker) {
@@ -188,21 +217,33 @@
         resizeCanvas();
 
         status.textContent = "TRACKING";
+
         details.textContent =
           `Camera: ${video.videoWidth} × ${video.videoHeight}`;
 
         requestAnimationFrame(detect);
 
       } catch (error) {
+
         console.error(error);
+
         status.textContent = "ERROR";
         gestureText.textContent = error.message;
-        details.textContent = "Check camera permission and internet connection.";
+
+        details.textContent =
+          "Check camera permission and internet connection.";
+
         startButton.disabled = false;
       }
     }
 
+    // -----------------------------------
+    // CANVAS ALIGNMENT
+    // KEEP THIS WORKING VERSION
+    // -----------------------------------
+
     function resizeCanvas() {
+
       if (!video.videoWidth || !video.videoHeight) {
         return;
       }
@@ -211,23 +252,162 @@
       canvas.height = video.videoHeight;
     }
 
+    // -----------------------------------
+    // BASIC HAND CALCULATIONS
+    // -----------------------------------
+
     function fingerIsUp(landmarks, tip, pip) {
+
       return landmarks[tip].y < landmarks[pip].y;
     }
 
     function distance(a, b) {
+
       const dx = a.x - b.x;
       const dy = a.y - b.y;
+
       return Math.sqrt(dx * dx + dy * dy);
     }
 
-    function classifyGesture(landmarks) {
+    // -----------------------------------
+    // CROCHET STARTING POSE
+    // -----------------------------------
+
+    function isCrochetPose(landmarks) {
+
       const indexUp = fingerIsUp(landmarks, 8, 6);
       const middleUp = fingerIsUp(landmarks, 12, 10);
       const ringUp = fingerIsUp(landmarks, 16, 14);
       const pinkyUp = fingerIsUp(landmarks, 20, 18);
 
-      const wrist = landmarks[0];
+      const thumbTip = landmarks[4];
+      const middleMcp = landmarks[9];
+      const ringMcp = landmarks[13];
+
+      const thumbFolded =
+        distance(thumbTip, middleMcp) < 0.30 ||
+        distance(thumbTip, ringMcp) < 0.25;
+
+      return (
+        indexUp &&
+        !middleUp &&
+        !ringUp &&
+        !pinkyUp &&
+        thumbFolded
+      );
+    }
+
+    // -----------------------------------
+    // CLOCKWISE CIRCLE DETECTION
+    // -----------------------------------
+
+    function resetCircle() {
+
+      circlePoints = [];
+      circleTurn = 0;
+      circlePathLength = 0;
+      circleStartTime = 0;
+    }
+
+    function trackClockwiseCircle(x, y) {
+
+      const now = performance.now();
+
+      if (circleStartTime === 0) {
+        circleStartTime = now;
+      }
+
+      if (now - circleStartTime > MAX_CIRCLE_TIME) {
+
+        resetCircle();
+
+        circleStartTime = now;
+      }
+
+      const current = { x, y };
+
+      if (circlePoints.length === 0) {
+
+        circlePoints.push(current);
+        return false;
+      }
+
+      const last =
+        circlePoints[circlePoints.length - 1];
+
+      const movement = distance(current, last);
+
+      // Ignore tiny movements caused by tracking noise.
+      if (movement < 0.004) {
+        return false;
+      }
+
+      circlePoints.push(current);
+      circlePathLength += movement;
+
+      if (circlePoints.length >= 3) {
+
+        const a = circlePoints[circlePoints.length - 3];
+        const b = circlePoints[circlePoints.length - 2];
+        const c = circlePoints[circlePoints.length - 1];
+
+        const v1x = b.x - a.x;
+        const v1y = b.y - a.y;
+
+        const v2x = c.x - b.x;
+        const v2y = c.y - b.y;
+
+        const cross = v1x * v2y - v1y * v2x;
+        const dot = v1x * v2x + v1y * v2y;
+
+        const turn = Math.atan2(cross, dot);
+
+        // Positive turning direction is clockwise
+        // in the mirrored camera view.
+        circleTurn += turn;
+      }
+
+      const xs = circlePoints.map(point => point.x);
+      const ys = circlePoints.map(point => point.y);
+
+      const width = Math.max(...xs) - Math.min(...xs);
+      const height = Math.max(...ys) - Math.min(...ys);
+
+      const first = circlePoints[0];
+
+      const closureDistance = distance(first, current);
+
+      const completed =
+        circleTurn >= MIN_CIRCLE_TURN &&
+        width >= MIN_CIRCLE_WIDTH &&
+        height >= MIN_CIRCLE_HEIGHT &&
+        circlePathLength >= MIN_CIRCLE_PATH &&
+        closureDistance <= 0.07;
+
+      if (completed) {
+        return true;
+      }
+
+      // Keep enough points to track the gesture,
+      // while preventing unlimited memory growth.
+      if (circlePoints.length > 180) {
+        resetCircle();
+      }
+
+      return false;
+    }
+
+    // -----------------------------------
+    // RECOGNIZE REGULAR GESTURES
+    // -----------------------------------
+
+    function classifyGesture(landmarks) {
+
+      const indexUp = fingerIsUp(landmarks, 8, 6);
+      const middleUp = fingerIsUp(landmarks, 12, 10);
+      const ringUp = fingerIsUp(landmarks, 16, 14);
+      const pinkyUp = fingerIsUp(landmarks, 20, 18);
+
       const thumbTip = landmarks[4];
       const indexMcp = landmarks[5];
 
@@ -235,7 +415,10 @@
         distance(thumbTip, indexMcp) > 0.25;
 
       const otherFourDown =
-        !indexUp && !middleUp && !ringUp && !pinkyUp;
+        !indexUp &&
+        !middleUp &&
+        !ringUp &&
+        !pinkyUp;
 
       if (indexUp && middleUp && ringUp && pinkyUp) {
         return "OPEN";
@@ -252,30 +435,46 @@
       return "UNRECOGNIZED";
     }
 
+    // -----------------------------------
+    // STABLE GESTURE RECOGNITION
+    // -----------------------------------
+
     function updateGesture(gesture) {
+
       if (gesture === candidateGesture) {
+
         candidateFrames++;
+
       } else {
+
         candidateGesture = gesture;
         candidateFrames = 1;
       }
 
-      if (candidateFrames >= STABLE_FRAMES &&
-          stableGesture !== candidateGesture) {
+      if (
+        candidateFrames >= STABLE_FRAMES &&
+        stableGesture !== candidateGesture
+      ) {
 
         stableGesture = candidateGesture;
-
         gestureText.textContent = stableGesture;
       }
     }
 
+    // -----------------------------------
+    // MAIN DETECTION LOOP
+    // -----------------------------------
+
     function detect() {
+
       if (!tracker || video.readyState < 2) {
+
         requestAnimationFrame(detect);
         return;
       }
 
       if (video.currentTime !== previousVideoTime) {
+
         previousVideoTime = video.currentTime;
 
         const results = tracker.detectForVideo(
@@ -283,10 +482,18 @@
           performance.now()
         );
 
-        // Canvas coordinates are native camera coordinates.
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.clearRect(
+          0,
+          0,
+          canvas.width,
+          canvas.height
+        );
 
-        if (results.landmarks && results.landmarks.length > 0) {
+        if (
+          results.landmarks &&
+          results.landmarks.length > 0
+        ) {
+
           const landmarks = results.landmarks[0];
 
           const drawing = new DrawingUtils(ctx);
@@ -310,27 +517,99 @@
             }
           );
 
-          const gesture = classifyGesture(landmarks);
+          // --------------------------------
+          // CHECK CROCHET STARTING POSITION
+          // --------------------------------
 
-          updateGesture(gesture);
+          if (isCrochetPose(landmarks)) {
 
-          status.textContent = "HAND DETECTED";
-          details.textContent =
-            `Tracking active | ${video.videoWidth} × ${video.videoHeight}`;
+            if (!circleLatched) {
+
+              // Use mirrored screen coordinates.
+              const fingertipX = 1 - landmarks[8].x;
+              const fingertipY = landmarks[8].y;
+
+              const completed = trackClockwiseCircle(
+                fingertipX,
+                fingertipY
+              );
+
+              if (completed) {
+
+                circleLatched = true;
+
+                status.textContent = "GESTURE DETECTED";
+                gestureText.textContent = "CROCHET MOVEMENT (S)";
+                details.textContent =
+                  "Clockwise circle completed.";
+
+                candidateGesture = "";
+                candidateFrames = 0;
+                stableGesture = "";
+              } else {
+
+                status.textContent = "CROCHET READY";
+
+                updateGesture(
+                  "CROCHET READY - DRAW CLOCKWISE"
+                );
+
+                details.textContent =
+                  "Tracking index fingertip movement.";
+              }
+
+            } else {
+
+              status.textContent = "CROCHET COMPLETE";
+
+              gestureText.textContent =
+                "CROCHET MOVEMENT (S)";
+
+              details.textContent =
+                "Return to another hand position to rearm.";
+            }
+
+          } else {
+
+            // Leaving the crochet pose rearms the detector.
+            circleLatched = false;
+            resetCircle();
+
+            const gesture = classifyGesture(landmarks);
+
+            updateGesture(gesture);
+
+            status.textContent = "HAND DETECTED";
+
+            details.textContent =
+              `Tracking active | ${video.videoWidth} × ${video.videoHeight}`;
+          }
 
         } else {
+
           status.textContent = "NO HAND";
-          gestureText.textContent = "Show your hand to the camera.";
-          details.textContent = "Waiting for hand detection.";
+
+          gestureText.textContent =
+            "Show your hand to the camera.";
+
+          details.textContent =
+            "Waiting for hand detection.";
 
           candidateGesture = "";
           candidateFrames = 0;
           stableGesture = "";
+
+          circleLatched = false;
+          resetCircle();
         }
       }
 
       requestAnimationFrame(detect);
     }
+
+    // -----------------------------------
+    // START BUTTON
+    // -----------------------------------
 
     startButton.addEventListener("click", startCamera);
 
