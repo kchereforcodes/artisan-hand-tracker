@@ -432,12 +432,18 @@
         return "TWO FINGER HEART";
       }
 
-      // OPEN HAND — MORE TOLERANT DURING L-TO-OPEN TRANSITION
+      // OPEN HAND
       const thumbSpread =
         distance(thumbTip, landmarks[5]) >
         palmWidth * 0.35;
 
-      if (upCount >= 3 && thumbSpread) {
+      // TARGETED CHANGE:
+      // While holding the hook, three extended fingers
+      // are enough to recognize the open-hand transition.
+      if (
+        upCount >= 3 &&
+        (thumbSpread || hookMode)
+      ) {
         return "OPEN";
       }
 
