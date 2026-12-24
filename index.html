@@ -172,6 +172,7 @@
     let candidateFrames = 0;
 
     const STABLE_FRAMES = 6;
+    const OPEN_STABLE_FRAMES = 3;
 
     let hookMode = false;
     let crochetCount = 0;
@@ -293,15 +294,15 @@
       return landmarks[tip].y < landmarks[pip].y;
     }
 
+    function fingerIsCurled(landmarks, tip, pip) {
+      return landmarks[tip].y > landmarks[pip].y;
+    }
+
     function distance(a, b) {
       const dx = a.x - b.x;
       const dy = a.y - b.y;
 
       return Math.sqrt(dx * dx + dy * dy);
-    }
-
-    function fingerIsCurled(landmarks, tip, pip) {
-      return landmarks[tip].y > landmarks[pip].y;
     }
 
     // GESTURE CLASSIFIER
@@ -319,8 +320,10 @@
       const thumbTip = landmarks[4];
       const indexMcp = landmarks[5];
 
-      const thumbExtended =
-        distance(thumbTip, indexMcp) > 0.25;
+      const thumbDistance =
+        distance(thumbTip, indexMcp);
+
+      const thumbExtended = thumbDistance > 0.25;
 
       const fourCurled =
         indexCurled &&
@@ -328,25 +331,41 @@
         ringCurled &&
         pinkyCurled;
 
-      // HEART 1:
-      // Index and middle fingertips come together
-      // while both fingers are curved.
-      const twoFingerTipDistance =
-        distance(landmarks[8], landmarks[12]);
+      const allFourUp =
+        indexUp && middleUp && ringUp && pinkyUp;
 
+      // COMPLETE HEART
       if (
-        indexCurled &&
-        middleCurled &&
-        ringCurled &&
-        pinkyCurled &&
-        twoFingerTipDistance < 0.12
+        fourCurled &&
+        distance(landmarks[8], landmarks[12]) < 0.12
       ) {
         return "TWO FINGER HEART";
       }
 
-      // HEART 2:
-      // Four fingers curled, with thumb reaching
-      // toward the curled fingertips.
+      // OPEN HAND
+      if (allFourUp) {
+        return "OPEN";
+      }
+
+      // L SIGN
+      if (
+        indexUp &&
+        !middleUp &&
+        !ringUp &&
+        !pinkyUp
+      ) {
+        return "L SIGN";
+      }
+
+      // CLOSED FIST HAS PRIORITY OVER HALF HEART.
+      // A tucked thumb should always be treated as a fist.
+      if (fourCurled && !thumbExtended) {
+        return "FIST";
+      }
+
+      // HALF HEART:
+      // Four fingers curled, thumb extended away
+      // from the palm and fingertips.
       const thumbToIndexTip =
         distance(landmarks[4], landmarks[8]);
 
@@ -354,32 +373,18 @@
         distance(landmarks[4], landmarks[12]);
 
       if (
-  fourCurled &&
-  thumbToIndexTip < 0.10 &&
-  thumbToMiddleTip < 0.14 &&
-  distance(landmarks[4], landmarks[5]) > 0.08
-) {
-  return "HALF HEART";
-}
-
-      if (indexUp && middleUp && ringUp && pinkyUp) {
-        return "OPEN";
-      }
-
-      const otherFourDown =
-        !indexUp && !middleUp && !ringUp && !pinkyUp;
-
-      if (otherFourDown && !thumbExtended) {
-        return "FIST";
-      }
-
-      if (indexUp && !middleUp && !ringUp && !pinkyUp) {
-        return "L SIGN";
+        fourCurled &&
+        thumbExtended &&
+        thumbToIndexTip > 0.10 &&
+        thumbToMiddleTip > 0.10
+      ) {
+        return "HALF HEART";
       }
 
       return "UNRECOGNIZED";
     }
 
+    // GESTURE STABILITY
     function updateGesture(gesture) {
       if (gesture === candidateGesture) {
         candidateFrames++;
@@ -388,16 +393,21 @@
         candidateFrames = 1;
       }
 
+      // Opening hand resets faster.
+      const requiredFrames =
+        candidateGesture === "OPEN"
+          ? OPEN_STABLE_FRAMES
+          : STABLE_FRAMES;
+
       if (
-        candidateFrames >= STABLE_FRAMES &&
+        candidateFrames >= requiredFrames &&
         stableGesture !== candidateGesture
       ) {
         stableGesture = candidateGesture;
 
-        // L SIGN ACTIVATES HOOK GRIP
         if (stableGesture === "L SIGN" && !hookMode) {
           hookMode = true;
-          circlePoints = [];
+          resetCircle();
 
           status.textContent = "HOOK GRIP ACTIVE";
 
@@ -410,7 +420,6 @@
           console.log("COMMAND: H");
         }
 
-        // HEART GESTURES
         if (
           stableGesture === "TWO FINGER HEART" ||
           stableGesture === "HALF HEART"
@@ -439,25 +448,25 @@
       heartCooldownUntil = now + HEART_COOLDOWN;
       heartDisplayUntil = now + HEART_DISPLAY_DURATION;
 
-      circlePoints = [];
+      resetCircle();
 
       heartAnimation.classList.remove("show");
-
-      // Restart the animation.
       void heartAnimation.offsetWidth;
-
       heartAnimation.classList.add("show");
 
       if (type === "TWO FINGER HEART") {
         status.textContent = "HEART DETECTED";
         gestureText.textContent = "HEART COMPLETED!";
+
         details.textContent =
           "ARTISAN recognized your two-finger heart.";
 
         console.log("COMMAND: HEART");
+
       } else {
         status.textContent = "HALF HEART DETECTED";
         gestureText.textContent = "HALF HEART!";
+
         details.textContent =
           "ARTISAN recognized your half-heart gesture.";
 
@@ -527,13 +536,9 @@
         if (waveDirection === 0) {
           waveDirection = newDirection;
           waveExtremeX = x;
-        }
-
-        else if (newDirection === waveDirection) {
+        } else if (newDirection === waveDirection) {
           waveExtremeX = x;
-        }
-
-        else {
+        } else {
           const reversalDistance =
             Math.abs(x - waveExtremeX);
 
@@ -582,17 +587,12 @@
 
     // CLOCKWISE CIRCLE TRACKING
     function trackClockwiseCircle(landmarks) {
-      if (!hookMode) {
-        return;
-      }
+      if (!hookMode) return;
 
       const now = performance.now();
 
-      if (now < circleCooldown) {
-        return;
-      }
+      if (now < circleCooldown) return;
 
-      // Start a fresh movement if the finger pauses.
       if (
         lastCirclePointTime &&
         now - lastCirclePointTime > 300
@@ -608,10 +608,12 @@
         time: now
       };
 
-      // Ignore tiny tracking fluctuations.
       if (
         circlePoints.length > 0 &&
-        distance(point, circlePoints[circlePoints.length - 1]) < 0.004
+        distance(
+          point,
+          circlePoints[circlePoints.length - 1]
+        ) < 0.004
       ) {
         return;
       }
@@ -619,7 +621,6 @@
       circlePoints.push(point);
       lastCirclePointTime = now;
 
-      // Only keep points from one continuous movement.
       circlePoints = circlePoints.filter(
         p => now - p.time <= CIRCLE_MAX_TIME
       );
@@ -631,7 +632,7 @@
       checkCircleCompletion();
     }
 
-    // IMPROVED CIRCLE RECOGNITION
+    // CIRCLE RECOGNITION
     function checkCircleCompletion() {
       if (circlePoints.length < CIRCLE_MIN_POINTS) {
         return;
@@ -655,14 +656,12 @@
         return;
       }
 
-      // Reject extremely narrow or elongated movements.
       const aspectRatio = width / height;
 
       if (aspectRatio < 0.45 || aspectRatio > 2.2) {
         return;
       }
 
-      // Use the average point position as the center.
       const centerX =
         xs.reduce((sum, value) => sum + value, 0) / xs.length;
 
@@ -686,7 +685,6 @@
         const dot = ax * bx + ay * by;
 
         totalAngle += Math.atan2(cross, dot);
-
         pathLength += distance(previous, current);
       }
 
@@ -696,11 +694,8 @@
       const closureDistance = distance(first, last);
       const averageRadius = (width + height) / 4;
 
-      const isClockwise =
-        totalAngle > CIRCLE_MIN_ANGLE;
-
-      const enoughMovement =
-        pathLength > CIRCLE_MIN_PATH;
+      const isClockwise = totalAngle > CIRCLE_MIN_ANGLE;
+      const enoughMovement = pathLength > CIRCLE_MIN_PATH;
 
       const circleIsClosed =
         closureDistance <
@@ -785,10 +780,8 @@
 
           updateGesture(gesture);
 
-          // WAVE DETECTION
           trackWave(landmarks, gesture);
 
-          // HEART AND OPEN PALM PAUSE CROCHET TRACKING.
           if (hookMode) {
             if (
               gesture === "OPEN" ||
@@ -801,7 +794,6 @@
             }
           }
 
-          // Restore the appropriate display after temporary messages.
           const now = performance.now();
 
           if (
@@ -817,12 +809,11 @@
               status.textContent = "HOOK GRIP ACTIVE";
               gestureText.textContent =
                 "ARTISAN HOLDING HOOK — DRAW CLOCKWISE";
+
               details.textContent =
                 "Ready for the next single crochet.";
             }
-          }
-
-          else if (
+          } else if (
             now >= helloUntil &&
             now >= heartDisplayUntil &&
             !hookMode
