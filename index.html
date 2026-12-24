@@ -478,72 +478,73 @@
       checkCircleCompletion();
     }
 
-    function checkCircleCompletion() {
-      if (circlePoints.length < 12) {
-        return;
-      }
+    
+function checkCircleCompletion() {
+  if (circlePoints.length < 9) {
+    return;
+  }
 
-      const xs = circlePoints.map(p => p.x);
-      const ys = circlePoints.map(p => p.y);
+  const xs = circlePoints.map(p => p.x);
+  const ys = circlePoints.map(p => p.y);
 
-      const minX = Math.min(...xs);
-      const maxX = Math.max(...xs);
-      const minY = Math.min(...ys);
-      const maxY = Math.max(...ys);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
 
-      const width = maxX - minX;
-      const height = maxY - minY;
+  const width = maxX - minX;
+  const height = maxY - minY;
 
-      if (width < 0.025 || height < 0.025) {
-        return;
-      }
+  if (width < 0.018 || height < 0.018) {
+    return;
+  }
 
-      const centerX = (minX + maxX) / 2;
-      const centerY = (minY + maxY) / 2;
+  const centerX = (minX + maxX) / 2;
+  const centerY = (minY + maxY) / 2;
 
-      let totalAngle = 0;
-      let pathLength = 0;
+  let totalAngle = 0;
+  let pathLength = 0;
 
-      for (let i = 1; i < circlePoints.length; i++) {
-        const previous = circlePoints[i - 1];
-        const current = circlePoints[i];
+  for (let i = 1; i < circlePoints.length; i++) {
+    const previous = circlePoints[i - 1];
+    const current = circlePoints[i];
 
-        const ax = previous.x - centerX;
-        const ay = previous.y - centerY;
+    const ax = previous.x - centerX;
+    const ay = previous.y - centerY;
 
-        const bx = current.x - centerX;
-        const by = current.y - centerY;
+    const bx = current.x - centerX;
+    const by = current.y - centerY;
 
-        const cross = ax * by - ay * bx;
-        const dot = ax * bx + ay * by;
+    const cross = ax * by - ay * bx;
+    const dot = ax * bx + ay * by;
 
-        totalAngle += Math.atan2(cross, dot);
+    totalAngle += Math.atan2(cross, dot);
 
-        pathLength += distance(previous, current);
-      }
+    pathLength += distance(previous, current);
+  }
 
-      const first = circlePoints[0];
-      const last = circlePoints[circlePoints.length - 1];
+  const first = circlePoints[0];
+  const last = circlePoints[circlePoints.length - 1];
 
-      const closureDistance = distance(first, last);
+  const closureDistance = distance(first, last);
 
-      const averageRadius = (width + height) / 4;
+  const averageRadius = (width + height) / 4;
 
-      const isClockwise = totalAngle > 5.0;
-      const enoughMovement = pathLength > 0.12;
+  const isClockwise = totalAngle > 4.2;
+  const enoughMovement = pathLength > 0.075;
 
-      const circleIsClosed =
-        closureDistance <
-        Math.max(0.035, averageRadius * 0.45);
+  const circleIsClosed =
+    closureDistance <
+    Math.max(0.035, averageRadius * 0.60);
 
-      if (
-        isClockwise &&
-        enoughMovement &&
-        circleIsClosed
-      ) {
-        completeCrochet();
-      }
-    }
+  if (
+    isClockwise &&
+    enoughMovement &&
+    circleIsClosed
+  ) {
+    completeCrochet();
+  }
+}
 
     // SINGLE CROCHET COMPLETED
     function completeCrochet() {
