@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -136,21 +135,29 @@
     let candidateFrames = 0;
 
     const STABLE_FRAMES = 6;
+
     const connections = HandLandmarker.HAND_CONNECTIONS;
 
-    // CROCHET CIRCLE VARIABLES
+    // CROCHET STATE
+
+    let crochetPoseFrames = 0;
+    let crochetTrackingActive = false;
+    let circleLatched = false;
+
+    const CROCHET_CONFIRM_FRAMES = 6;
+
+    // CIRCLE TRACKING
 
     let circlePoints = [];
     let circleTurn = 0;
     let circlePathLength = 0;
     let circleStartTime = 0;
-    let circleLatched = false;
 
-    const MIN_CIRCLE_TURN = 5.2;
-    const MIN_CIRCLE_WIDTH = 0.04;
-    const MIN_CIRCLE_HEIGHT = 0.04;
-    const MIN_CIRCLE_PATH = 0.15;
-    const MAX_CIRCLE_TIME = 3000;
+    const MIN_CIRCLE_TURN = 5.0;
+    const MIN_CIRCLE_WIDTH = 0.06;
+    const MIN_CIRCLE_HEIGHT = 0.06;
+    const MIN_CIRCLE_PATH = 0.22;
+    const MAX_CIRCLE_TIME = 4000;
 
     // INITIALIZE MEDIAPIPE
 
@@ -274,35 +281,46 @@
     }
 
     // FINGER EXTENSION
+    // Compare fingertip distance from MCP with PIP distance from MCP.
+    // This does not depend on the thumb.
 
-    function fingerIsUp(landmarks, tip, pip) {
+    function fingerIsUp(landmarks, tip, pip, mcp) {
 
-      return distance(landmarks[tip], landmarks[0]) >
-             distance(landmarks[pip], landmarks[0]) * 1.08;
+      return (
+        distance(landmarks[tip], landmarks[mcp]) >
+        distance(landmarks[pip], landmarks[mcp]) * 1.12
+      );
     }
 
     function getFingerPositions(landmarks) {
 
       return {
-        indexUp: fingerIsUp(landmarks, 8, 6),
-        middleUp: fingerIsUp(landmarks, 12, 10),
-        ringUp: fingerIsUp(landmarks, 16, 14),
-        pinkyUp: fingerIsUp(landmarks, 20, 18)
+        indexUp: fingerIsUp(landmarks, 8, 6, 5),
+        middleUp: fingerIsUp(landmarks, 12, 10, 9),
+        ringUp: fingerIsUp(landmarks, 16, 14, 13),
+        pinkyUp: fingerIsUp(landmarks, 20, 18, 17)
       };
     }
 
     // THUMB GEOMETRY
-    // Compare thumb position to the palm's local coordinate system.
 
     function getThumbGeometry(landmarks) {
 
-      const wrist = landmarks[0];
       const indexMcp = landmarks[5];
       const pinkyMcp = landmarks[17];
       const thumbBase = landmarks[2];
       const thumbTip = landmarks[4];
 
       const palmWidth = distance(indexMcp, pinkyMcp);
+
+      if (palmWidth < 0.001) {
+        return {
+          outwardScore: 0,
+          thumbLength: 0,
+          thumbSpread: 0,
+          nearestFinger: 1
+        };
+      }
 
       const palmAxis = normalize(
         subtract(indexMcp, pinkyMcp)
@@ -312,11 +330,6 @@
         x: (indexMcp.x + pinkyMcp.x) / 2,
         y: (indexMcp.y + pinkyMcp.y) / 2
       };
-
-      const thumbVector = subtract(
-        thumbTip,
-        thumbBase
-      );
 
       const thumbFromPalm = subtract(
         thumbTip,
@@ -332,61 +345,50 @@
       const thumbSpread =
         distance(thumbTip, indexMcp) / palmWidth;
 
+      const foldedFingerRegion = [
+        landmarks[10],
+        landmarks[14],
+        landmarks[18]
+      ];
+
+      const nearestFinger =
+        Math.min(
+          ...foldedFingerRegion.map(point =>
+            distance(thumbTip, point)
+          )
+        ) / palmWidth;
+
       return {
         outwardScore,
         thumbLength,
         thumbSpread,
-        thumbTip,
-        thumbBase,
-        palmAxis
+        nearestFinger
       };
     }
 
     // THUMB EXTENDED OUTWARD
+    // More forgiving thresholds than the previous version.
 
     function isThumbExtended(landmarks) {
 
       const thumb = getThumbGeometry(landmarks);
 
       return (
-        thumb.outwardScore > 0.30 &&
-        thumb.thumbLength > 0.28 &&
-        thumb.thumbSpread > 0.55
+        thumb.outwardScore > 0.22 &&
+        thumb.thumbLength > 0.25 &&
+        thumb.thumbSpread > 0.45
       );
     }
 
-    // THUMB FOLDED OVER CURLD FINGERS
+    // THUMB FOLDED OVER FINGERS
 
     function isThumbFoldedOver(landmarks) {
 
       const thumb = getThumbGeometry(landmarks);
 
-      const thumbTip = landmarks[4];
-
-      const middlePip = landmarks[10];
-      const ringPip = landmarks[14];
-      const pinkyPip = landmarks[18];
-
-      const foldedFingerRegion = [
-        middlePip,
-        ringPip,
-        pinkyPip
-      ];
-
-      const nearestFinger = Math.min(
-        ...foldedFingerRegion.map(point =>
-          distance(thumbTip, point)
-        )
-      );
-
-      const palmWidth = distance(
-        landmarks[5],
-        landmarks[17]
-      );
-
       return (
-        nearestFinger < palmWidth * 0.65 &&
-        thumb.outwardScore < 0.20
+        thumb.nearestFinger < 0.85 &&
+        thumb.outwardScore < 0.30
       );
     }
 
@@ -401,6 +403,19 @@
       );
     }
 
+    // CROCHET FINGER SHAPE
+    // This is separate from the thumb.
+
+    function hasCrochetFingerShape(landmarks) {
+
+      const fingers = getFingerPositions(landmarks);
+
+      return (
+        fingers.indexUp &&
+        otherThreeFingersCurled(fingers)
+      );
+    }
+
     // L SIGN - H
 
     function isLSign(landmarks) {
@@ -410,7 +425,8 @@
       return (
         fingers.indexUp &&
         otherThreeFingersCurled(fingers) &&
-        isThumbExtended(landmarks)
+        isThumbExtended(landmarks) &&
+        !isThumbFoldedOver(landmarks)
       );
     }
 
@@ -418,12 +434,10 @@
 
     function isCrochetPose(landmarks) {
 
-      const fingers = getFingerPositions(landmarks);
-
       return (
-        fingers.indexUp &&
-        otherThreeFingersCurled(fingers) &&
-        isThumbFoldedOver(landmarks)
+        hasCrochetFingerShape(landmarks) &&
+        isThumbFoldedOver(landmarks) &&
+        !isThumbExtended(landmarks)
       );
     }
 
@@ -449,7 +463,9 @@
         return "OPEN (O)";
       }
 
-      if (allDown && !isThumbExtended(landmarks)) {
+      // IMPORTANT: The thumb is NOT checked for a closed fist.
+
+      if (allDown) {
         return "CLOSED FIST (C)";
       }
 
@@ -502,7 +518,9 @@
 
       const movement = distance(current, last);
 
-      if (movement < 0.004) {
+      // Ignore tiny landmark fluctuations.
+
+      if (movement < 0.003) {
         return false;
       }
 
@@ -520,6 +538,8 @@
 
         const cross = v1.x * v2.y - v1.y * v2.x;
         const dotProduct = dot(v1, v2);
+
+        // Positive rotation is clockwise in screen coordinates.
 
         circleTurn += Math.atan2(cross, dotProduct);
       }
@@ -540,7 +560,7 @@
         width >= MIN_CIRCLE_WIDTH &&
         height >= MIN_CIRCLE_HEIGHT &&
         circlePathLength >= MIN_CIRCLE_PATH &&
-        closureDistance <= 0.07;
+        closureDistance <= 0.09;
 
       if (completed) {
         return true;
@@ -575,6 +595,21 @@
         stableGesture = candidateGesture;
         gestureText.textContent = stableGesture;
       }
+    }
+
+    // RESET RECOGNITION
+
+    function resetRecognition() {
+
+      candidateGesture = "";
+      candidateFrames = 0;
+      stableGesture = "";
+
+      crochetPoseFrames = 0;
+      crochetTrackingActive = false;
+      circleLatched = false;
+
+      resetCircle();
     }
 
     // MAIN DETECTION LOOP
@@ -628,24 +663,84 @@
             }
           );
 
-          // CROCHET POSE
+          const crochetFingerShape =
+            hasCrochetFingerShape(landmarks);
 
-          if (isCrochetPose(landmarks)) {
+          // STEP 1: RECOGNIZE THE CROCHET STARTING POSE
 
-            if (!circleLatched) {
+          if (!crochetTrackingActive && !circleLatched) {
+
+            if (isCrochetPose(landmarks)) {
+
+              crochetPoseFrames++;
+
+              status.textContent = "CHECKING CROCHET POSE";
+              gestureText.textContent = "HOLD STARTING POSITION";
+
+              details.textContent =
+                `Pose stability: ${crochetPoseFrames}/${CROCHET_CONFIRM_FRAMES}`;
+
+              if (
+                crochetPoseFrames >= CROCHET_CONFIRM_FRAMES
+              ) {
+
+                crochetTrackingActive = true;
+                resetCircle();
+
+                status.textContent = "CROCHET READY";
+                gestureText.textContent = "DRAW ONE CLOCKWISE CIRCLE";
+
+                details.textContent =
+                  "Thumb recognized. Index tracking activated.";
+
+                candidateGesture = "";
+                candidateFrames = 0;
+                stableGesture = "";
+              }
+
+            } else {
+
+              crochetPoseFrames = 0;
+
+              // Normal gesture recognition.
+
+              const gesture = classifyGesture(landmarks);
+
+              updateGesture(gesture);
+
+              status.textContent = "HAND DETECTED";
+
+              const thumb = getThumbGeometry(landmarks);
+
+              details.textContent =
+                `Thumb distance: ${thumb.nearestFinger.toFixed(2)} | ` +
+                `Outward: ${thumb.outwardScore.toFixed(2)}`;
+            }
+          }
+
+          // STEP 2: TRACK INDEX FINGER
+          // Once activated, the thumb is no longer checked.
+
+          else if (crochetTrackingActive) {
+
+            if (crochetFingerShape) {
 
               const x = 1 - landmarks[8].x;
               const y = landmarks[8].y;
 
-              const completed = trackClockwiseCircle(x, y);
+              const completed =
+                trackClockwiseCircle(x, y);
 
               if (completed) {
 
+                crochetTrackingActive = false;
                 circleLatched = true;
 
                 status.textContent = "GESTURE DETECTED";
                 gestureText.textContent = "CROCHET MOVEMENT (S)";
-                details.textContent = "Clockwise circle completed.";
+
+                details.textContent =
+                  "Clockwise circle completed. Return to a neutral hand position to rearm.";
 
                 candidateGesture = "";
                 candidateFrames = 0;
@@ -653,34 +748,51 @@
 
               } else {
 
-                status.textContent = "CROCHET READY";
-                gestureText.textContent = "DRAW ONE CLOCKWISE CIRCLE";
-                details.textContent = "Thumb folded over curled fingers.";
+                status.textContent = "TRACKING MOVEMENT";
+                gestureText.textContent = "DRAW CLOCKWISE";
+
+                details.textContent =
+                  `Circle rotation: ${(circleTurn * 180 / Math.PI).toFixed(0)}°`;
               }
 
             } else {
 
-              status.textContent = "CROCHET COMPLETE";
-              gestureText.textContent = "CROCHET MOVEMENT (S)";
-              details.textContent = "Leave the pose to rearm.";
+              // The crochet finger shape was lost before completion.
+
+              crochetTrackingActive = false;
+              crochetPoseFrames = 0;
+
+              resetCircle();
+
+              status.textContent = "CROCHET CANCELLED";
+              gestureText.textContent = "RETURN TO CROCHET READY";
+              details.textContent =
+                "Starting pose lost. Make the crochet pose again.";
             }
+          }
 
-          } else {
+          // STEP 3: WAIT FOR A NEW STARTING POSE
 
-            circleLatched = false;
-            resetCircle();
+          else if (circleLatched) {
 
-            const gesture = classifyGesture(landmarks);
+            if (!crochetFingerShape) {
 
-            updateGesture(gesture);
+              circleLatched = false;
+              crochetPoseFrames = 0;
+              resetCircle();
 
-            status.textContent = "HAND DETECTED";
+              status.textContent = "READY";
+              gestureText.textContent = "GESTURE REARMED";
+              details.textContent =
+                "Make the crochet starting pose for another circle.";
 
-            const thumb = getThumbGeometry(landmarks);
+            } else {
 
-            details.textContent =
-              `Thumb outward score: ${thumb.outwardScore.toFixed(2)} | ` +
-              `Spread: ${thumb.thumbSpread.toFixed(2)}`;
+              status.textContent = "CROCHET COMPLETE";
+              gestureText.textContent = "MOVEMENT REGISTERED";
+              details.textContent =
+                "Change your finger position to rearm.";
+            }
           }
 
         } else {
@@ -689,12 +801,7 @@
           gestureText.textContent = "Show your hand to the camera.";
           details.textContent = "Waiting for hand detection.";
 
-          candidateGesture = "";
-          candidateFrames = 0;
-          stableGesture = "";
-
-          circleLatched = false;
-          resetCircle();
+          resetRecognition();
         }
       }
 
