@@ -442,8 +442,8 @@ function trackCircle(x, y) {
     circleStartTime = now;
   }
 
-  if (now - circleStartTime > MAX_TIME) {
-
+  // Reset if the movement takes too long.
+  if (now - circleStartTime > 8000) {
     resetCircle();
     circleStartTime = now;
   }
@@ -451,7 +451,6 @@ function trackCircle(x, y) {
   const current = { x, y };
 
   if (circlePoints.length === 0) {
-
     circlePoints.push(current);
     return false;
   }
@@ -460,7 +459,8 @@ function trackCircle(x, y) {
 
   const movement = distance(current, last);
 
-  if (movement < 0.0015) return false;
+  // Ignore tiny camera jitter.
+  if (movement < 0.001) return false;
 
   circlePoints.push(current);
   circlePathLength += movement;
@@ -487,12 +487,13 @@ function trackCircle(x, y) {
 
   const closure = distance(circlePoints[0], current);
 
+  // More forgiving completion conditions.
   return (
-    circleTurn >= MIN_TURN &&
-    width >= MIN_WIDTH &&
-    height >= MIN_HEIGHT &&
-    circlePathLength >= MIN_PATH &&
-    closure <= 0.14
+    circleTurn >= 3.8 &&
+    width >= 0.025 &&
+    height >= 0.025 &&
+    circlePathLength >= 0.10 &&
+    closure <= 0.22
   );
 }
 
