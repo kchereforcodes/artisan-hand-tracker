@@ -172,21 +172,14 @@
 
     let hookMode = false;
 
-    // RESTORE SAVED CROCHET COUNT
-    let crochetCount = 0;
+    // START EACH NEW SESSION AT ZERO
+let crochetCount = 0;
 
-    try {
-      const savedCount = Number.parseInt(
-        localStorage.getItem("artisanCrochetCount"),
-        10
-      );
-
-      if (Number.isFinite(savedCount) && savedCount >= 0) {
-        crochetCount = savedCount;
-      }
-    } catch (error) {
-      console.warn("Could not restore crochet count:", error);
-    }
+try {
+  localStorage.setItem("artisanCrochetCount", "0");
+} catch (error) {
+  console.warn("Could not reset crochet count:", error);
+}
 
     function updateCounterDisplay() {
       counter.textContent =
