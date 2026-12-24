@@ -172,7 +172,25 @@
     const OPEN_STABLE_FRAMES = 3;
 
     let hookMode = false;
+
+    // RESTORE SAVED CROCHET COUNT
     let crochetCount = 0;
+
+    try {
+      const savedCount = Number.parseInt(
+        localStorage.getItem("artisanCrochetCount"),
+        10
+      );
+
+      if (Number.isFinite(savedCount) && savedCount >= 0) {
+        crochetCount = savedCount;
+      }
+    } catch (error) {
+      console.warn("Could not restore crochet count:", error);
+    }
+
+    counter.textContent =
+      `Single Crochets Completed: ${crochetCount}`;
 
     // CROCHET TRACKING
     let circlePoints = [];
@@ -332,7 +350,7 @@
       ) < 135;
     }
 
-    // UPDATED GESTURE CLASSIFIER
+    // GESTURE CLASSIFIER
     function classifyGesture(landmarks) {
       const indexAngle = jointAngle(
         landmarks[5], landmarks[6], landmarks[8]
@@ -390,8 +408,6 @@
         thumbTip
       );
 
-      // Thumb must be clearly separated from the index
-      // for the half-heart gesture.
       const thumbAwayFromIndex =
         distance(thumbTip, landmarks[5]) > palmWidth * 0.55 &&
         distance(thumbTip, landmarks[6]) > palmWidth * 0.45;
@@ -403,8 +419,6 @@
         thumbAwayFromIndex;
 
       // TWO-FINGER HEART
-      // Curved index, mostly straight middle,
-      // curled ring and pinky.
       if (
         indexAngle < 155 &&
         middleAngle > 140 &&
@@ -433,9 +447,7 @@
         return "L SIGN";
       }
 
-      // CLOSED FIST — CHECK BEFORE HALF HEART
-      // The thumb is alongside the index rather than
-      // extended away from the palm.
+      // CLOSED FIST
       const palmCenter = {
         x: (landmarks[0].x + landmarks[9].x) / 2,
         y: (landmarks[0].y + landmarks[9].y) / 2
@@ -467,7 +479,7 @@
       return "UNRECOGNIZED";
     }
 
-    // GESTURE STABILITY AND RESET
+    // GESTURE STABILITY
     function updateGesture(gesture) {
       if (gesture === candidateGesture) {
         candidateFrames++;
@@ -490,7 +502,7 @@
 
       stableGesture = candidateGesture;
 
-      // OPEN HAND RESET
+      // OPEN HAND
       if (stableGesture === "OPEN") {
         heartDisplayUntil = 0;
         heartAnimation.classList.remove("show");
@@ -506,12 +518,13 @@
           : "OPEN HAND DETECTED";
 
         details.textContent = hookMode
-          ? "Ready for the next single crochet."
+          ? `Ready for the next single crochet. Completed: ${crochetCount}`
           : "Open hand recognized. Previous gesture cleared.";
 
         return;
       }
 
+      // L SIGN ACTIVATES HOOK GRIP
       if (stableGesture === "L SIGN" && !hookMode) {
         hookMode = true;
         resetCircle();
@@ -521,12 +534,13 @@
           "ARTISAN HOLDING HOOK — DRAW CLOCKWISE";
 
         details.textContent =
-          "Ready for the first single crochet.";
+          `Ready for the next single crochet. Completed: ${crochetCount}`;
 
         console.log("COMMAND: H");
         return;
       }
 
+      // HEART GESTURES
       if (
         stableGesture === "TWO FINGER HEART" ||
         stableGesture === "HALF HEART"
@@ -535,6 +549,7 @@
         return;
       }
 
+      // FIST
       if (stableGesture === "FIST") {
         status.textContent = "FIST DETECTED";
         gestureText.textContent = "FIST";
@@ -815,7 +830,20 @@
 
     // SINGLE CROCHET COMPLETED
     function completeCrochet() {
+      // Prevent duplicate completions.
+      if (performance.now() < circleCooldown) return;
+
       crochetCount++;
+
+      // SAVE COUNTER
+      try {
+        localStorage.setItem(
+          "artisanCrochetCount",
+          String(crochetCount)
+        );
+      } catch (error) {
+        console.warn("Could not save crochet count:", error);
+      }
 
       console.log("COMMAND: S");
       console.log("Single crochet number:", crochetCount);
@@ -829,7 +857,7 @@
       counter.style.color = "#00E5FF";
 
       details.textContent =
-        "Draw another clockwise circle.";
+        `Crochet ${crochetCount} completed! Draw another clockwise circle.`;
 
       resetCircle();
 
@@ -885,12 +913,13 @@
 
           if (hookMode) {
             if (
-              gesture === "OPEN" ||
               gesture === "TWO FINGER HEART" ||
-              gesture === "HALF HEART"
+              gesture === "HALF HEART" ||
+              gesture === "FIST"
             ) {
               resetCircle();
             } else {
+              // Keep tracking through temporary OPEN classifications.
               trackClockwiseCircle(landmarks);
             }
           }
@@ -913,7 +942,7 @@
                 "ARTISAN HOLDING HOOK — DRAW CLOCKWISE";
 
               details.textContent =
-                "Ready for the next single crochet.";
+                `Ready for the next single crochet. Completed: ${crochetCount}`;
             }
           } else if (
             now >= helloUntil &&
