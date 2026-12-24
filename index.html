@@ -305,7 +305,7 @@
       return Math.sqrt(dx * dx + dy * dy);
     }
 
-    // GESTURE CLASSIFIER
+    // UPDATED GESTURE CLASSIFIER
     function classifyGesture(landmarks) {
       const indexUp = fingerIsUp(landmarks, 8, 6);
       const middleUp = fingerIsUp(landmarks, 12, 10);
@@ -317,14 +317,6 @@
       const ringCurled = fingerIsCurled(landmarks, 16, 14);
       const pinkyCurled = fingerIsCurled(landmarks, 20, 18);
 
-      const thumbTip = landmarks[4];
-      const indexMcp = landmarks[5];
-
-      const thumbDistance =
-        distance(thumbTip, indexMcp);
-
-      const thumbExtended = thumbDistance > 0.25;
-
       const fourCurled =
         indexCurled &&
         middleCurled &&
@@ -333,6 +325,40 @@
 
       const allFourUp =
         indexUp && middleUp && ringUp && pinkyUp;
+
+      const thumbTip = landmarks[4];
+      const thumbBase = landmarks[2];
+      const thumbJoint = landmarks[3];
+
+      const palmWidth = distance(landmarks[5], landmarks[17]);
+
+      // Thumb bend measurement
+      const ax = thumbBase.x - thumbJoint.x;
+      const ay = thumbBase.y - thumbJoint.y;
+      const bx = thumbTip.x - thumbJoint.x;
+      const by = thumbTip.y - thumbJoint.y;
+
+      const dot = ax * bx + ay * by;
+      const magA = Math.sqrt(ax * ax + ay * ay);
+      const magB = Math.sqrt(bx * bx + by * by);
+
+      const thumbAngle =
+        Math.acos(
+          Math.max(-1, Math.min(1, dot / (magA * magB || 1)))
+        ) * (180 / Math.PI);
+
+      const thumbLength = distance(thumbBase, thumbTip);
+
+      // Thumb position relative to palm
+      const palmX = landmarks[17].x - landmarks[5].x;
+      const palmY = landmarks[17].y - landmarks[5].y;
+
+      const thumbX = thumbTip.x - landmarks[5].x;
+      const thumbY = thumbTip.y - landmarks[5].y;
+
+      const thumbSide =
+        (thumbX * palmX + thumbY * palmY) /
+        (palmWidth || 1);
 
       // COMPLETE HEART
       if (
@@ -357,34 +383,25 @@
         return "L SIGN";
       }
 
-      // CLOSED FIST HAS PRIORITY OVER HALF HEART.
-      // A tucked thumb should always be treated as a fist.
-      if (fourCurled && !thumbExtended) {
-        return "FIST";
+      // HALF HEART
+      const halfHeartThumb =
+        thumbLength > palmWidth * 0.45 &&
+        thumbAngle > 95 &&
+        thumbSide < -0.10;
+
+      if (fourCurled && halfHeartThumb) {
+        return "HALF HEART";
       }
 
-      // HALF HEART:
-      // Four fingers curled, thumb extended away
-      // from the palm and fingertips.
-      const thumbToIndexTip =
-        distance(landmarks[4], landmarks[8]);
-
-      const thumbToMiddleTip =
-        distance(landmarks[4], landmarks[12]);
-
-      if (
-        fourCurled &&
-        thumbExtended &&
-        thumbToIndexTip > 0.10 &&
-        thumbToMiddleTip > 0.10
-      ) {
-        return "HALF HEART";
+      // CLOSED FIST
+      if (fourCurled) {
+        return "FIST";
       }
 
       return "UNRECOGNIZED";
     }
 
-    // GESTURE STABILITY
+    // UPDATED GESTURE STABILITY AND OPEN-HAND RESET
     function updateGesture(gesture) {
       if (gesture === candidateGesture) {
         candidateFrames++;
@@ -393,7 +410,6 @@
         candidateFrames = 1;
       }
 
-      // Opening hand resets faster.
       const requiredFrames =
         candidateGesture === "OPEN"
           ? OPEN_STABLE_FRAMES
@@ -404,6 +420,19 @@
         stableGesture !== candidateGesture
       ) {
         stableGesture = candidateGesture;
+
+        // OPEN HAND: reset the heart display immediately.
+        if (stableGesture === "OPEN" && !hookMode) {
+          heartDisplayUntil = 0;
+
+          heartAnimation.classList.remove("show");
+
+          status.textContent = "HAND DETECTED";
+          gestureText.textContent = "OPEN";
+          details.textContent = "Open hand recognized.";
+
+          return;
+        }
 
         if (stableGesture === "L SIGN" && !hookMode) {
           hookMode = true;
