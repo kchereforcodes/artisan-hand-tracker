@@ -5,6 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ARTISAN Hand Tracker</title>
+
   <style>
     * { box-sizing: border-box; }
 
@@ -316,7 +317,6 @@
       return Math.acos(cosine) * (180 / Math.PI);
     }
 
-    // FINGER FLEXION — LESS DEPENDENT ON HAND TILT
     function fingerExtended(landmarks, mcp, pip, tip) {
       return jointAngle(
         landmarks[mcp],
@@ -333,163 +333,214 @@
       ) < 135;
     }
 
+    // UPDATED GESTURE CLASSIFIER
     function classifyGesture(landmarks) {
-  const indexUp = fingerExtended(landmarks, 5, 6, 8);
-  const middleUp = fingerExtended(landmarks, 9, 10, 12);
-  const ringUp = fingerExtended(landmarks, 13, 14, 16);
-  const pinkyUp = fingerExtended(landmarks, 17, 18, 20);
+      const indexAngle = jointAngle(
+        landmarks[5], landmarks[6], landmarks[8]
+      );
 
-  const indexCurled = fingerCurled(landmarks, 5, 6, 8);
-  const middleCurled = fingerCurled(landmarks, 9, 10, 12);
-  const ringCurled = fingerCurled(landmarks, 13, 14, 16);
-  const pinkyCurled = fingerCurled(landmarks, 17, 18, 20);
+      const middleAngle = jointAngle(
+        landmarks[9], landmarks[10], landmarks[12]
+      );
 
-  const fourCurled =
-    indexCurled && middleCurled &&
-    ringCurled && pinkyCurled;
+      const ringAngle = jointAngle(
+        landmarks[13], landmarks[14], landmarks[16]
+      );
 
-  const upCount =
-    [indexUp, middleUp, ringUp, pinkyUp]
-      .filter(Boolean).length;
+      const pinkyAngle = jointAngle(
+        landmarks[17], landmarks[18], landmarks[20]
+      );
 
-  const thumbTip = landmarks[4];
-  const thumbBase = landmarks[2];
-  const thumbJoint = landmarks[3];
+      const indexUp = indexAngle > 145;
+      const middleUp = middleAngle > 145;
+      const ringUp = ringAngle > 145;
+      const pinkyUp = pinkyAngle > 145;
 
-  const palmWidth = distance(landmarks[5], landmarks[17]);
-  const thumbLength = distance(thumbBase, thumbTip);
+      const indexCurled = indexAngle < 135;
+      const middleCurled = middleAngle < 135;
+      const ringCurled = ringAngle < 135;
+      const pinkyCurled = pinkyAngle < 135;
 
-  const thumbAngle = jointAngle(
-    thumbBase,
-    thumbJoint,
-    thumbTip
-  );
+      const fourCurled =
+        indexCurled && middleCurled &&
+        ringCurled && pinkyCurled;
 
-  const thumbSpread =
-    distance(thumbTip, landmarks[5]) > palmWidth * 0.45;
+      const upCount =
+        [indexUp, middleUp, ringUp, pinkyUp]
+          .filter(Boolean).length;
 
-  // TWO-FINGER HEART
-  if (
-    fourCurled &&
-    distance(landmarks[8], landmarks[12]) < 0.12
-  ) {
-    return "TWO FINGER HEART";
-  }
+      const thumbTip = landmarks[4];
+      const thumbBase = landmarks[2];
+      const thumbJoint = landmarks[3];
 
-  // OPEN HAND — RELAXED DETECTION
-  if (upCount >= 3 && thumbSpread) {
-    return "OPEN";
-  }
+      const palmWidth = distance(
+        landmarks[5],
+        landmarks[17]
+      );
 
-  // L SIGN
-  if (
-    indexUp &&
-    !middleUp &&
-    !ringUp &&
-    !pinkyUp
-  ) {
-    return "L SIGN";
-  }
+      const thumbLength = distance(
+        thumbBase,
+        thumbTip
+      );
 
-  // HALF HEART
-  const halfHeartThumb =
-    thumbLength > palmWidth * 0.45 &&
-    thumbAngle > 95 &&
-    thumbAngle < 170 &&
-    distance(thumbTip, landmarks[5]) > palmWidth * 0.35 &&
-    distance(thumbTip, landmarks[8]) > palmWidth * 0.40;
+      const thumbAngle = jointAngle(
+        thumbBase,
+        thumbJoint,
+        thumbTip
+      );
 
-  if (fourCurled && halfHeartThumb) {
-    return "HALF HEART";
-  }
+      const thumbSpread =
+        distance(thumbTip, landmarks[5]) >
+        palmWidth * 0.45;
 
-  // CLOSED FIST
-  if (fourCurled) {
-    return "FIST";
-  }
+      // TWO-FINGER HEART:
+      // Index curved, middle extended, ring and pinky curled.
+      const indexBent = indexAngle < 155;
 
-  return "UNRECOGNIZED";
-}
+      if (
+        indexBent &&
+        middleUp &&
+        ringCurled &&
+        pinkyCurled
+      ) {
+        return "TWO FINGER HEART";
+      }
+
+      // HALF HEART:
+      // Four fingers curled, thumb extended outward.
+      const halfHeartThumb =
+        thumbLength > palmWidth * 0.45 &&
+        thumbAngle > 95 &&
+        thumbAngle < 170 &&
+        distance(thumbTip, landmarks[5]) >
+          palmWidth * 0.35 &&
+        distance(thumbTip, landmarks[8]) >
+          palmWidth * 0.40;
+
+      if (fourCurled && halfHeartThumb) {
+        return "HALF HEART";
+      }
+
+      // OPEN HAND
+      if (upCount >= 3 && thumbSpread) {
+        return "OPEN";
+      }
+
+      // L SIGN
+      if (
+        indexUp &&
+        !middleUp &&
+        !ringUp &&
+        !pinkyUp
+      ) {
+        return "L SIGN";
+      }
+
+      // CLOSED FIST
+      const palmCenter = {
+        x: (landmarks[0].x + landmarks[9].x) / 2,
+        y: (landmarks[0].y + landmarks[9].y) / 2
+      };
+
+      function curledForFist(angle, tipIndex) {
+        const tipNearPalm =
+          distance(landmarks[tipIndex], palmCenter) <
+          palmWidth * 1.15;
+
+        return angle < 150 || tipNearPalm;
+      }
+
+      if (
+        curledForFist(indexAngle, 8) &&
+        curledForFist(middleAngle, 12) &&
+        curledForFist(ringAngle, 16) &&
+        curledForFist(pinkyAngle, 20)
+      ) {
+        return "FIST";
+      }
+
+      return "UNRECOGNIZED";
+    }
 
     // GESTURE STABILITY AND RESET
     function updateGesture(gesture) {
-  if (gesture === candidateGesture) {
-    candidateFrames++;
-  } else {
-    candidateGesture = gesture;
-    candidateFrames = 1;
-  }
+      if (gesture === candidateGesture) {
+        candidateFrames++;
+      } else {
+        candidateGesture = gesture;
+        candidateFrames = 1;
+      }
 
-  const requiredFrames =
-    candidateGesture === "OPEN"
-      ? OPEN_STABLE_FRAMES
-      : STABLE_FRAMES;
+      const requiredFrames =
+        candidateGesture === "OPEN"
+          ? OPEN_STABLE_FRAMES
+          : STABLE_FRAMES;
 
-  if (
-    candidateFrames < requiredFrames ||
-    stableGesture === candidateGesture
-  ) {
-    return;
-  }
+      if (
+        candidateFrames < requiredFrames ||
+        stableGesture === candidateGesture
+      ) {
+        return;
+      }
 
-  stableGesture = candidateGesture;
+      stableGesture = candidateGesture;
 
-  // OPEN HAND RESET
-  if (stableGesture === "OPEN") {
-    heartDisplayUntil = 0;
-    heartAnimation.classList.remove("show");
+      // OPEN HAND RESET
+      if (stableGesture === "OPEN") {
+        heartDisplayUntil = 0;
+        heartAnimation.classList.remove("show");
 
-    resetWaveTracking();
+        resetWaveTracking();
 
-    status.textContent = hookMode
-      ? "HOOK GRIP ACTIVE"
-      : "HAND DETECTED";
+        status.textContent = hookMode
+          ? "HOOK GRIP ACTIVE"
+          : "HAND DETECTED";
 
-    gestureText.textContent = hookMode
-      ? "ARTISAN HOLDING HOOK — DRAW CLOCKWISE"
-      : "OPEN HAND DETECTED";
+        gestureText.textContent = hookMode
+          ? "ARTISAN HOLDING HOOK — DRAW CLOCKWISE"
+          : "OPEN HAND DETECTED";
 
-    details.textContent = hookMode
-      ? "Ready for the next single crochet."
-      : "Open hand recognized. Previous gesture cleared.";
+        details.textContent = hookMode
+          ? "Ready for the next single crochet."
+          : "Open hand recognized. Previous gesture cleared.";
 
-    return;
-  }
+        return;
+      }
 
-  if (stableGesture === "L SIGN" && !hookMode) {
-    hookMode = true;
-    resetCircle();
+      if (stableGesture === "L SIGN" && !hookMode) {
+        hookMode = true;
+        resetCircle();
 
-    status.textContent = "HOOK GRIP ACTIVE";
-    gestureText.textContent =
-      "ARTISAN HOLDING HOOK — DRAW CLOCKWISE";
+        status.textContent = "HOOK GRIP ACTIVE";
+        gestureText.textContent =
+          "ARTISAN HOLDING HOOK — DRAW CLOCKWISE";
 
-    details.textContent =
-      "Ready for the first single crochet.";
+        details.textContent =
+          "Ready for the first single crochet.";
 
-    console.log("COMMAND: H");
-    return;
-  }
+        console.log("COMMAND: H");
+        return;
+      }
 
-  if (
-    stableGesture === "TWO FINGER HEART" ||
-    stableGesture === "HALF HEART"
-  ) {
-    triggerHeart(stableGesture);
-    return;
-  }
+      if (
+        stableGesture === "TWO FINGER HEART" ||
+        stableGesture === "HALF HEART"
+      ) {
+        triggerHeart(stableGesture);
+        return;
+      }
 
-  if (stableGesture === "FIST") {
-    status.textContent = "FIST DETECTED";
-    gestureText.textContent = "FIST";
-    details.textContent = "Closed fist recognized.";
-    return;
-  }
+      if (stableGesture === "FIST") {
+        status.textContent = "FIST DETECTED";
+        gestureText.textContent = "FIST";
+        details.textContent = "Closed fist recognized.";
+        return;
+      }
 
-  if (!hookMode) {
-    gestureText.textContent = stableGesture;
-  }
-}
+      if (!hookMode) {
+        gestureText.textContent = stableGesture;
+      }
+    }
 
     // HEART RECOGNIZED
     function triggerHeart(type) {
