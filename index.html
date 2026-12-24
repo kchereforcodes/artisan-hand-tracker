@@ -1,818 +1,832 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ARTISAN Hand Tracker</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ARTISAN Hand Tracker</title>
 
-  <style>
-    * { box-sizing: border-box; }
+<style>
+* { box-sizing: border-box; }
 
-    body {
-      margin: 0;
-      padding: 20px;
-      background: #101820;
-      color: white;
-      font-family: Arial, sans-serif;
-      text-align: center;
-    }
+body {
+  margin: 0;
+  padding: 20px;
+  background: #101820;
+  color: white;
+  font-family: Arial, sans-serif;
+  text-align: center;
+}
 
-    h1 {
-      color: #65c9ff;
-      letter-spacing: 3px;
-    }
+h1 { color: #65c9ff; letter-spacing: 3px; }
 
-    .subtitle {
-      color: #a9bac7;
-      margin-bottom: 20px;
-    }
+.subtitle { color: #a9bac7; }
 
-    .camera {
-      position: relative;
-      width: min(100%, 640px);
-      margin: 0 auto;
-      background: #000;
-      overflow: hidden;
-      border: 2px solid #65c9ff;
-      border-radius: 12px;
-      line-height: 0;
-    }
+.camera {
+  position: relative;
+  width: min(100%, 640px);
+  margin: 20px auto;
+  background: #000;
+  overflow: hidden;
+  border: 2px solid #65c9ff;
+  border-radius: 12px;
+  line-height: 0;
+}
 
-    video {
-      display: block;
-      width: 100%;
-      height: auto;
-      transform: scaleX(-1);
-    }
+video {
+  display: block;
+  width: 100%;
+  height: auto;
+  transform: scaleX(-1);
+}
 
-    canvas {
-      position: absolute;
-      top: 0;
-      left: 0;
-      display: block;
-      width: 100%;
-      height: 100%;
-      pointer-events: none;
-      transform: scaleX(-1);
-    }
+canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  transform: scaleX(-1);
+}
 
-    #status {
-      margin: 20px auto 8px;
-      font-size: 24px;
-      font-weight: bold;
-      color: #65c9ff;
-    }
+#status {
+  margin: 18px auto 8px;
+  font-size: 24px;
+  font-weight: bold;
+  color: #65c9ff;
+}
 
-    #gesture {
-      font-size: 19px;
-      color: white;
-    }
+#gesture { font-size: 19px; }
 
-    #details {
-      color: #a9bac7;
-      font-size: 14px;
-      margin-top: 16px;
-    }
+#details {
+  color: #a9bac7;
+  font-size: 14px;
+  margin: 12px;
+}
 
-    button {
-      margin-top: 18px;
-      padding: 12px 22px;
-      border: none;
-      border-radius: 8px;
-      background: #168dcc;
-      color: white;
-      font-size: 16px;
-      cursor: pointer;
-    }
+button {
+  margin: 6px;
+  padding: 12px 16px;
+  border: none;
+  border-radius: 8px;
+  background: #168dcc;
+  color: white;
+  font-size: 15px;
+  cursor: pointer;
+}
 
-    button:disabled {
-      opacity: 0.5;
-    }
-  </style>
+button:disabled { opacity: 0.4; }
+
+.panel {
+  max-width: 640px;
+  margin: 16px auto;
+  padding: 16px;
+  background: #192936;
+  border: 1px solid #365064;
+  border-radius: 12px;
+}
+
+.calibration-status {
+  color: #a9bac7;
+  margin: 8px;
+}
+
+.calibration-status.done { color: #65d69a; }
+
+</style>
 </head>
 
 <body>
 
-  <h1>ARTISAN</h1>
+<h1>ARTISAN</h1>
 
-  <p class="subtitle">
-    Adaptive Robotic Technology for Independent Skill and Artistic Needs
-  </p>
+<p class="subtitle">
+Adaptive Robotic Technology for Independent Skill and Artistic Needs
+</p>
 
-  <div class="camera">
-    <video id="video" autoplay playsinline muted></video>
-    <canvas id="canvas"></canvas>
-  </div>
+<div class="camera">
+  <video id="video" autoplay playsinline muted></video>
+  <canvas id="canvas"></canvas>
+</div>
 
-  <div id="status">INITIALIZING</div>
-  <div id="gesture">Waiting for camera...</div>
-  <div id="details">Hand tracking not started.</div>
+<div id="status">INITIALIZING</div>
+<div id="gesture">Waiting for camera...</div>
+<div id="details">Start the camera to begin.</div>
 
-  <button id="startButton">Start Camera</button>
+<div class="panel">
+  <h3>GESTURE CALIBRATION</h3>
+  <p>Hold each gesture steadily, then capture it.</p>
 
-  <script type="module">
+  <button id="openCapture" disabled>1. Capture OPEN</button>
+  <div id="openStatus" class="calibration-status">Not calibrated</div>
 
-    import {
-      FilesetResolver,
-      HandLandmarker,
-      DrawingUtils
-    } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+  <button id="fistCapture" disabled>2. Capture CLOSED FIST</button>
+  <div id="fistStatus" class="calibration-status">Not calibrated</div>
 
-    const video = document.getElementById("video");
-    const canvas = document.getElementById("canvas");
-    const ctx = canvas.getContext("2d");
+  <button id="lCapture" disabled>3. Capture L SIGN</button>
+  <div id="lStatus" class="calibration-status">Not calibrated</div>
 
-    const status = document.getElementById("status");
-    const gestureText = document.getElementById("gesture");
-    const details = document.getElementById("details");
-    const startButton = document.getElementById("startButton");
+  <button id="crochetCapture" disabled>4. Capture CROCHET READY</button>
+  <div id="crochetStatus" class="calibration-status">Not calibrated</div>
 
-    let tracker = null;
-    let previousVideoTime = -1;
+  <button id="recognitionButton" disabled>START RECOGNITION</button>
+</div>
 
-    let stableGesture = "";
-    let candidateGesture = "";
-    let candidateFrames = 0;
+<button id="startButton">Start Camera</button>
 
-    const STABLE_FRAMES = 6;
+<script type="module">
 
-    const connections = HandLandmarker.HAND_CONNECTIONS;
+import {
+  FilesetResolver,
+  HandLandmarker,
+  DrawingUtils
+} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
 
-    // CROCHET STATE
+const video = document.getElementById("video");
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
 
-    let crochetPoseFrames = 0;
-    let crochetTrackingActive = false;
-    let circleLatched = false;
+const status = document.getElementById("status");
+const gestureText = document.getElementById("gesture");
+const details = document.getElementById("details");
 
-    const CROCHET_CONFIRM_FRAMES = 6;
+const startButton = document.getElementById("startButton");
+const recognitionButton = document.getElementById("recognitionButton");
 
-    // CIRCLE TRACKING
+let tracker = null;
+let previousVideoTime = -1;
+let recognitionEnabled = false;
 
-    let circlePoints = [];
-    let circleTurn = 0;
-    let circlePathLength = 0;
-    let circleStartTime = 0;
+let calibration = {
+  open: null,
+  fist: null,
+  l: null,
+  crochet: null
+};
 
-    const MIN_CIRCLE_TURN = 5.0;
-    const MIN_CIRCLE_WIDTH = 0.06;
-    const MIN_CIRCLE_HEIGHT = 0.06;
-    const MIN_CIRCLE_PATH = 0.22;
-    const MAX_CIRCLE_TIME = 4000;
+const calibrationButtons = {
+  open: document.getElementById("openCapture"),
+  fist: document.getElementById("fistCapture"),
+  l: document.getElementById("lCapture"),
+  crochet: document.getElementById("crochetCapture")
+};
 
-    // INITIALIZE MEDIAPIPE
+let latestLandmarks = null;
+let smoothedLandmarks = null;
 
-    async function initializeTracker() {
+let stableGesture = "";
+let candidateGesture = "";
+let candidateFrames = 0;
 
-      status.textContent = "LOADING MODEL";
+const STABLE_FRAMES = 8;
+const SMOOTHING = 0.65;
 
-      const vision = await FilesetResolver.forVisionTasks(
-        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
-      );
+let crochetTracking = false;
+let crochetLatched = false;
+let crochetFrames = 0;
 
-      tracker = await HandLandmarker.createFromOptions(vision, {
-        baseOptions: {
-          modelAssetPath:
-            "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
-          delegate: "GPU"
-        },
-        runningMode: "VIDEO",
-        numHands: 1
-      });
+let circlePoints = [];
+let circleTurn = 0;
+let circlePathLength = 0;
+let circleStartTime = 0;
 
-      status.textContent = "MODEL READY";
+const MIN_TURN = 5.0;
+const MIN_WIDTH = 0.06;
+const MIN_HEIGHT = 0.06;
+const MIN_PATH = 0.22;
+const MAX_TIME = 5000;
+
+// INITIALIZE MEDIAPIPE
+
+async function initializeTracker() {
+
+  status.textContent = "LOADING MODEL";
+
+  const vision = await FilesetResolver.forVisionTasks(
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+  );
+
+  tracker = await HandLandmarker.createFromOptions(vision, {
+    baseOptions: {
+      modelAssetPath:
+        "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+      delegate: "GPU"
+    },
+    runningMode: "VIDEO",
+    numHands: 1
+  });
+
+  status.textContent = "MODEL READY";
+}
+
+// START CAMERA
+
+async function startCamera() {
+
+  try {
+
+    startButton.disabled = true;
+
+    if (!tracker) {
+      await initializeTracker();
     }
 
-    // START CAMERA
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        facingMode: "user",
+        width: { ideal: 640 },
+        height: { ideal: 480 }
+      }
+    });
 
-    async function startCamera() {
+    video.srcObject = stream;
 
-      try {
+    await new Promise(resolve => {
+      video.onloadedmetadata = resolve;
+    });
 
-        startButton.disabled = true;
+    await video.play();
 
-        if (!tracker) {
-          await initializeTracker();
+    resizeCanvas();
+
+    status.textContent = "CAMERA READY";
+    gestureText.textContent = "Calibrate your hand gestures.";
+
+    Object.values(calibrationButtons).forEach(button => {
+      button.disabled = false;
+    });
+
+    requestAnimationFrame(detect);
+
+  } catch (error) {
+
+    console.error(error);
+
+    status.textContent = "ERROR";
+    gestureText.textContent = error.message;
+
+    startButton.disabled = false;
+  }
+}
+
+// CAMERA ALIGNMENT - PRESERVED
+
+function resizeCanvas() {
+
+  if (!video.videoWidth || !video.videoHeight) return;
+
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+}
+
+// MATH
+
+function distance(a, b) {
+
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function subtract(a, b) {
+
+  return {
+    x: a.x - b.x,
+    y: a.y - b.y
+  };
+}
+
+function normalize(v) {
+
+  const length = Math.hypot(v.x, v.y);
+
+  if (length === 0) return { x: 0, y: 0 };
+
+  return {
+    x: v.x / length,
+    y: v.y / length
+  };
+}
+
+function dot(a, b) {
+
+  return a.x * b.x + a.y * b.y;
+}
+
+// LANDMARK SMOOTHING
+
+function smoothLandmarks(landmarks) {
+
+  if (!smoothedLandmarks) {
+    smoothedLandmarks = landmarks.map(point => ({...point}));
+    return smoothedLandmarks;
+  }
+
+  smoothedLandmarks = landmarks.map((point, i) => ({
+    x: SMOOTHING * smoothedLandmarks[i].x +
+       (1 - SMOOTHING) * point.x,
+
+    y: SMOOTHING * smoothedLandmarks[i].y +
+       (1 - SMOOTHING) * point.y,
+
+    z: SMOOTHING * smoothedLandmarks[i].z +
+       (1 - SMOOTHING) * point.z
+  }));
+
+  return smoothedLandmarks;
+}
+
+// PALM-RELATIVE LANDMARK FEATURES
+
+function getFeatures(landmarks) {
+
+  const wrist = landmarks[0];
+  const indexMcp = landmarks[5];
+  const pinkyMcp = landmarks[17];
+
+  const palmWidth = distance(indexMcp, pinkyMcp);
+  const palmLength = distance(wrist, landmarks[9]);
+
+  const scale = Math.max(palmWidth, palmLength, 0.001);
+
+  const origin = {
+    x: (indexMcp.x + pinkyMcp.x) / 2,
+    y: (indexMcp.y + pinkyMcp.y) / 2
+  };
+
+  const axis = normalize(subtract(indexMcp, pinkyMcp));
+
+  const perpendicular = {
+    x: -axis.y,
+    y: axis.x
+  };
+
+  const points = landmarks.map(point => {
+
+    const relative = subtract(point, origin);
+
+    return [
+      dot(relative, axis) / scale,
+      dot(relative, perpendicular) / scale
+    ];
+  });
+
+  return {
+    points,
+    fingers: getFingerPositions(landmarks),
+    thumb: getThumbGeometry(landmarks)
+  };
+}
+
+// FINGER POSITIONS
+
+function fingerIsUp(landmarks, tip, pip, mcp) {
+
+  return (
+    distance(landmarks[tip], landmarks[mcp]) >
+    distance(landmarks[pip], landmarks[mcp]) * 1.12
+  );
+}
+
+function getFingerPositions(landmarks) {
+
+  return {
+    indexUp: fingerIsUp(landmarks, 8, 6, 5),
+    middleUp: fingerIsUp(landmarks, 12, 10, 9),
+    ringUp: fingerIsUp(landmarks, 16, 14, 13),
+    pinkyUp: fingerIsUp(landmarks, 20, 18, 17)
+  };
+}
+
+// THUMB FEATURES
+
+function getThumbGeometry(landmarks) {
+
+  const indexMcp = landmarks[5];
+  const pinkyMcp = landmarks[17];
+  const thumbBase = landmarks[2];
+  const thumbTip = landmarks[4];
+
+  const palmWidth = distance(indexMcp, pinkyMcp);
+
+  const palmAxis = normalize(
+    subtract(indexMcp, pinkyMcp)
+  );
+
+  const palmCenter = {
+    x: (indexMcp.x + pinkyMcp.x) / 2,
+    y: (indexMcp.y + pinkyMcp.y) / 2
+  };
+
+  const thumbFromPalm = subtract(thumbTip, palmCenter);
+
+  const outwardScore =
+    dot(thumbFromPalm, palmAxis) / Math.max(palmWidth, 0.001);
+
+  const thumbLength =
+    distance(thumbTip, thumbBase) / Math.max(palmWidth, 0.001);
+
+  const nearestFinger = Math.min(
+    distance(thumbTip, landmarks[10]),
+    distance(thumbTip, landmarks[14]),
+    distance(thumbTip, landmarks[18])
+  ) / Math.max(palmWidth, 0.001);
+
+  return {
+    outwardScore,
+    thumbLength,
+    nearestFinger
+  };
+}
+
+// CALIBRATION DISTANCE
+
+function featureDistance(a, b) {
+
+  if (!a || !b) return Infinity;
+
+  let total = 0;
+
+  const importantPoints = [
+    4, 5, 6, 8,
+    9, 10, 12,
+    13, 14, 16,
+    17, 18, 20
+  ];
+
+  for (const index of importantPoints) {
+
+    const dx = a.points[index][0] - b.points[index][0];
+    const dy = a.points[index][1] - b.points[index][1];
+
+    total += Math.hypot(dx, dy);
+  }
+
+  return total / importantPoints.length;
+}
+
+// CAPTURE CALIBRATION
+
+function capturePose(name) {
+
+  if (!latestLandmarks) {
+    details.textContent = "No hand detected. Try again.";
+    return;
+  }
+
+  calibration[name] = getFeatures(latestLandmarks);
+
+  const statusElement = document.getElementById(name + "Status");
+
+  statusElement.textContent = "CALIBRATED";
+  statusElement.classList.add("done");
+
+  checkCalibration();
+}
+
+function checkCalibration() {
+
+  const ready = Object.values(calibration).every(Boolean);
+
+  recognitionButton.disabled = !ready;
+
+  if (ready) {
+
+    status.textContent = "CALIBRATION COMPLETE";
+    gestureText.textContent = "Ready to recognize gestures.";
+
+    details.textContent =
+      "All four reference gestures have been captured.";
+  }
+}
+
+// CLASSIFICATION
+// Compare all four calibrated poses before choosing a label.
+// Do not automatically classify every extended-looking hand as OPEN.
+
+function classifyGesture(landmarks) {
+
+  const features = getFeatures(landmarks);
+
+  const scores = {
+    open: featureDistance(features, calibration.open),
+    fist: featureDistance(features, calibration.fist),
+    l: featureDistance(features, calibration.l),
+    crochet: featureDistance(features, calibration.crochet)
+  };
+
+  const sorted = Object.entries(scores)
+    .sort((a, b) => a[1] - b[1]);
+
+  const best = sorted[0];
+
+  if (best[1] > 0.38) {
+    return "UNRECOGNIZED";
+  }
+
+  const names = {
+    open: "OPEN (O)",
+    fist: "CLOSED FIST (C)",
+    l: "L SIGN (H)",
+    crochet: "CROCHET READY"
+  };
+
+  return names[best[0]];
+}
+
+// GESTURE STABILITY
+
+function updateGesture(gesture) {
+
+  if (gesture === candidateGesture) {
+    candidateFrames++;
+  } else {
+    candidateGesture = gesture;
+    candidateFrames = 1;
+  }
+
+  if (
+    candidateFrames >= STABLE_FRAMES &&
+    stableGesture !== candidateGesture
+  ) {
+
+    stableGesture = candidateGesture;
+    gestureText.textContent = stableGesture;
+  }
+}
+
+// CROCHET POSE COMPARISON
+
+function isCrochetPose(landmarks) {
+
+  if (!calibration.crochet) return false;
+
+  const features = getFeatures(landmarks);
+
+  return (
+    featureDistance(features, calibration.crochet) < 0.48
+  );
+}
+
+// RESET CIRCLE
+
+function resetCircle() {
+
+  circlePoints = [];
+  circleTurn = 0;
+  circlePathLength = 0;
+  circleStartTime = 0;
+}
+
+// CLOCKWISE TRACKING
+
+function trackCircle(x, y) {
+
+  const now = performance.now();
+
+  if (circleStartTime === 0) {
+    circleStartTime = now;
+  }
+
+  if (now - circleStartTime > MAX_TIME) {
+    resetCircle();
+    circleStartTime = now;
+  }
+
+  const current = { x, y };
+
+  if (circlePoints.length === 0) {
+    circlePoints.push(current);
+    return false;
+  }
+
+  const last = circlePoints[circlePoints.length - 1];
+
+  const movement = distance(current, last);
+
+  if (movement < 0.003) return false;
+
+  circlePoints.push(current);
+  circlePathLength += movement;
+
+  if (circlePoints.length >= 3) {
+
+    const a = circlePoints[circlePoints.length - 3];
+    const b = circlePoints[circlePoints.length - 2];
+    const c = circlePoints[circlePoints.length - 1];
+
+    const v1 = subtract(b, a);
+    const v2 = subtract(c, b);
+
+    const cross = v1.x * v2.y - v1.y * v2.x;
+
+    circleTurn += Math.atan2(cross, dot(v1, v2));
+  }
+
+  const xs = circlePoints.map(point => point.x);
+  const ys = circlePoints.map(point => point.y);
+
+  const width = Math.max(...xs) - Math.min(...xs);
+  const height = Math.max(...ys) - Math.min(...ys);
+
+  const closure = distance(circlePoints[0], current);
+
+  return (
+    circleTurn >= MIN_TURN &&
+    width >= MIN_WIDTH &&
+    height >= MIN_HEIGHT &&
+    circlePathLength >= MIN_PATH &&
+    closure <= 0.09
+  );
+}
+
+// MAIN DETECTION LOOP
+
+function detect() {
+
+  if (!tracker || video.readyState < 2) {
+    requestAnimationFrame(detect);
+    return;
+  }
+
+  if (video.currentTime !== previousVideoTime) {
+
+    previousVideoTime = video.currentTime;
+
+    const results = tracker.detectForVideo(
+      video,
+      performance.now()
+    );
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    if (results.landmarks && results.landmarks.length > 0) {
+
+      const rawLandmarks = results.landmarks[0];
+      const landmarks = smoothLandmarks(rawLandmarks);
+
+      const drawing = new DrawingUtils(ctx);
+
+      drawing.drawConnectors(
+        landmarks,
+        HandLandmarker.HAND_CONNECTIONS,
+        { color: "#00E5FF", lineWidth: 4 }
+      );
+
+      drawing.drawLandmarks(
+        landmarks,
+        {
+          color: "#FFFFFF",
+          fillColor: "#168DCC",
+          lineWidth: 2,
+          radius: 5
         }
-
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: {
-            facingMode: "user",
-            width: { ideal: 640 },
-            height: { ideal: 480 }
-          }
-        });
-
-        video.srcObject = stream;
-
-        await new Promise(resolve => {
-          video.onloadedmetadata = resolve;
-        });
-
-        await video.play();
-
-        resizeCanvas();
-
-        status.textContent = "TRACKING";
-
-        details.textContent =
-          `Camera: ${video.videoWidth} × ${video.videoHeight}`;
-
-        requestAnimationFrame(detect);
-
-      } catch (error) {
-
-        console.error(error);
-
-        status.textContent = "ERROR";
-        gestureText.textContent = error.message;
-
-        startButton.disabled = false;
-      }
-    }
-
-    // CAMERA ALIGNMENT - DO NOT CHANGE
-
-    function resizeCanvas() {
-
-      if (!video.videoWidth || !video.videoHeight) {
-        return;
-      }
-
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-    }
-
-    // BASIC MATH
-
-    function distance(a, b) {
-
-      const dx = a.x - b.x;
-      const dy = a.y - b.y;
-
-      return Math.sqrt(dx * dx + dy * dy);
-    }
-
-    function dot(a, b) {
-
-      return a.x * b.x + a.y * b.y;
-    }
-
-    function normalize(v) {
-
-      const length = Math.sqrt(v.x * v.x + v.y * v.y);
-
-      if (length === 0) {
-        return { x: 0, y: 0 };
-      }
-
-      return {
-        x: v.x / length,
-        y: v.y / length
-      };
-    }
-
-    function subtract(a, b) {
-
-      return {
-        x: a.x - b.x,
-        y: a.y - b.y
-      };
-    }
-
-    // FINGER EXTENSION
-    // Compare fingertip distance from MCP with PIP distance from MCP.
-    // This does not depend on the thumb.
-
-    function fingerIsUp(landmarks, tip, pip, mcp) {
-
-      return (
-        distance(landmarks[tip], landmarks[mcp]) >
-        distance(landmarks[pip], landmarks[mcp]) * 1.12
-      );
-    }
-
-    function getFingerPositions(landmarks) {
-
-      return {
-        indexUp: fingerIsUp(landmarks, 8, 6, 5),
-        middleUp: fingerIsUp(landmarks, 12, 10, 9),
-        ringUp: fingerIsUp(landmarks, 16, 14, 13),
-        pinkyUp: fingerIsUp(landmarks, 20, 18, 17)
-      };
-    }
-
-    // THUMB GEOMETRY
-
-    function getThumbGeometry(landmarks) {
-
-      const indexMcp = landmarks[5];
-      const pinkyMcp = landmarks[17];
-      const thumbBase = landmarks[2];
-      const thumbTip = landmarks[4];
-
-      const palmWidth = distance(indexMcp, pinkyMcp);
-
-      if (palmWidth < 0.001) {
-        return {
-          outwardScore: 0,
-          thumbLength: 0,
-          thumbSpread: 0,
-          nearestFinger: 1
-        };
-      }
-
-      const palmAxis = normalize(
-        subtract(indexMcp, pinkyMcp)
       );
 
-      const palmCenter = {
-        x: (indexMcp.x + pinkyMcp.x) / 2,
-        y: (indexMcp.y + pinkyMcp.y) / 2
-      };
+      latestLandmarks = landmarks;
 
-      const thumbFromPalm = subtract(
-        thumbTip,
-        palmCenter
-      );
+      if (!recognitionEnabled) {
 
-      const outwardScore =
-        dot(thumbFromPalm, palmAxis) / palmWidth;
-
-      const thumbLength =
-        distance(thumbTip, thumbBase) / palmWidth;
-
-      const thumbSpread =
-        distance(thumbTip, indexMcp) / palmWidth;
-
-      const foldedFingerRegion = [
-        landmarks[10],
-        landmarks[14],
-        landmarks[18]
-      ];
-
-      const nearestFinger =
-        Math.min(
-          ...foldedFingerRegion.map(point =>
-            distance(thumbTip, point)
-          )
-        ) / palmWidth;
-
-      return {
-        outwardScore,
-        thumbLength,
-        thumbSpread,
-        nearestFinger
-      };
-    }
-
-    // THUMB EXTENDED OUTWARD
-    // More forgiving thresholds than the previous version.
-
-    function isThumbExtended(landmarks) {
-
-      const thumb = getThumbGeometry(landmarks);
-
-      return (
-        thumb.outwardScore > 0.22 &&
-        thumb.thumbLength > 0.25 &&
-        thumb.thumbSpread > 0.45
-      );
-    }
-
-    // THUMB FOLDED OVER FINGERS
-
-    function isThumbFoldedOver(landmarks) {
-
-      const thumb = getThumbGeometry(landmarks);
-
-      return (
-        thumb.nearestFinger < 0.85 &&
-        thumb.outwardScore < 0.30
-      );
-    }
-
-    // SHARED FINGER POSITION
-
-    function otherThreeFingersCurled(fingers) {
-
-      return (
-        !fingers.middleUp &&
-        !fingers.ringUp &&
-        !fingers.pinkyUp
-      );
-    }
-
-    // CROCHET FINGER SHAPE
-    // This is separate from the thumb.
-
-    function hasCrochetFingerShape(landmarks) {
-
-      const fingers = getFingerPositions(landmarks);
-
-      return (
-        fingers.indexUp &&
-        otherThreeFingersCurled(fingers)
-      );
-    }
-
-    // L SIGN - H
-
-    function isLSign(landmarks) {
-
-      const fingers = getFingerPositions(landmarks);
-
-      return (
-        fingers.indexUp &&
-        otherThreeFingersCurled(fingers) &&
-        isThumbExtended(landmarks) &&
-        !isThumbFoldedOver(landmarks)
-      );
-    }
-
-    // CROCHET STARTING POSE - S
-
-    function isCrochetPose(landmarks) {
-
-      return (
-        hasCrochetFingerShape(landmarks) &&
-        isThumbFoldedOver(landmarks) &&
-        !isThumbExtended(landmarks)
-      );
-    }
-
-    // REGULAR GESTURE CLASSIFIER
-
-    function classifyGesture(landmarks) {
-
-      const fingers = getFingerPositions(landmarks);
-
-      const allUp =
-        fingers.indexUp &&
-        fingers.middleUp &&
-        fingers.ringUp &&
-        fingers.pinkyUp;
-
-      const allDown =
-        !fingers.indexUp &&
-        !fingers.middleUp &&
-        !fingers.ringUp &&
-        !fingers.pinkyUp;
-
-      if (allUp) {
-        return "OPEN (O)";
-      }
-
-      // IMPORTANT: The thumb is NOT checked for a closed fist.
-
-      if (allDown) {
-        return "CLOSED FIST (C)";
-      }
-
-      if (isLSign(landmarks)) {
-        return "L SIGN (H)";
-      }
-
-      if (isCrochetPose(landmarks)) {
-        return "CROCHET READY";
-      }
-
-      return "UNRECOGNIZED";
-    }
-
-    // RESET CIRCLE
-
-    function resetCircle() {
-
-      circlePoints = [];
-      circleTurn = 0;
-      circlePathLength = 0;
-      circleStartTime = 0;
-    }
-
-    // CLOCKWISE CIRCLE DETECTOR
-
-    function trackClockwiseCircle(x, y) {
-
-      const now = performance.now();
-
-      if (circleStartTime === 0) {
-        circleStartTime = now;
-      }
-
-      if (now - circleStartTime > MAX_CIRCLE_TIME) {
-
-        resetCircle();
-        circleStartTime = now;
-      }
-
-      const current = { x, y };
-
-      if (circlePoints.length === 0) {
-
-        circlePoints.push(current);
-        return false;
-      }
-
-      const last = circlePoints[circlePoints.length - 1];
-
-      const movement = distance(current, last);
-
-      // Ignore tiny landmark fluctuations.
-
-      if (movement < 0.003) {
-        return false;
-      }
-
-      circlePoints.push(current);
-      circlePathLength += movement;
-
-      if (circlePoints.length >= 3) {
-
-        const a = circlePoints[circlePoints.length - 3];
-        const b = circlePoints[circlePoints.length - 2];
-        const c = circlePoints[circlePoints.length - 1];
-
-        const v1 = subtract(b, a);
-        const v2 = subtract(c, b);
-
-        const cross = v1.x * v2.y - v1.y * v2.x;
-        const dotProduct = dot(v1, v2);
-
-        // Positive rotation is clockwise in screen coordinates.
-
-        circleTurn += Math.atan2(cross, dotProduct);
-      }
-
-      const xs = circlePoints.map(point => point.x);
-      const ys = circlePoints.map(point => point.y);
-
-      const width = Math.max(...xs) - Math.min(...xs);
-      const height = Math.max(...ys) - Math.min(...ys);
-
-      const closureDistance = distance(
-        circlePoints[0],
-        current
-      );
-
-      const completed =
-        circleTurn >= MIN_CIRCLE_TURN &&
-        width >= MIN_CIRCLE_WIDTH &&
-        height >= MIN_CIRCLE_HEIGHT &&
-        circlePathLength >= MIN_CIRCLE_PATH &&
-        closureDistance <= 0.09;
-
-      if (completed) {
-        return true;
-      }
-
-      if (circlePoints.length > 180) {
-        resetCircle();
-      }
-
-      return false;
-    }
-
-    // STABLE GESTURE RECOGNITION
-
-    function updateGesture(gesture) {
-
-      if (gesture === candidateGesture) {
-
-        candidateFrames++;
+        status.textContent = "CALIBRATION MODE";
+        gestureText.textContent = "Capture your four gestures.";
 
       } else {
 
-        candidateGesture = gesture;
-        candidateFrames = 1;
-      }
+        // CROCHET STARTING POSE
 
-      if (
-        candidateFrames >= STABLE_FRAMES &&
-        stableGesture !== candidateGesture
-      ) {
+        if (!crochetTracking && !crochetLatched) {
 
-        stableGesture = candidateGesture;
-        gestureText.textContent = stableGesture;
-      }
-    }
+          if (isCrochetPose(landmarks)) {
 
-    // RESET RECOGNITION
+            crochetFrames++;
 
-    function resetRecognition() {
+            status.textContent = "CROCHET READY";
+            gestureText.textContent = "HOLD STARTING POSITION";
 
-      candidateGesture = "";
-      candidateFrames = 0;
-      stableGesture = "";
+            if (crochetFrames >= 8) {
 
-      crochetPoseFrames = 0;
-      crochetTrackingActive = false;
-      circleLatched = false;
-
-      resetCircle();
-    }
-
-    // MAIN DETECTION LOOP
-
-    function detect() {
-
-      if (!tracker || video.readyState < 2) {
-
-        requestAnimationFrame(detect);
-        return;
-      }
-
-      if (video.currentTime !== previousVideoTime) {
-
-        previousVideoTime = video.currentTime;
-
-        const results = tracker.detectForVideo(
-          video,
-          performance.now()
-        );
-
-        ctx.clearRect(
-          0,
-          0,
-          canvas.width,
-          canvas.height
-        );
-
-        if (results.landmarks && results.landmarks.length > 0) {
-
-          const landmarks = results.landmarks[0];
-
-          const drawing = new DrawingUtils(ctx);
-
-          drawing.drawConnectors(
-            landmarks,
-            connections,
-            {
-              color: "#00E5FF",
-              lineWidth: 4
-            }
-          );
-
-          drawing.drawLandmarks(
-            landmarks,
-            {
-              color: "#FFFFFF",
-              fillColor: "#168DCC",
-              lineWidth: 2,
-              radius: 5
-            }
-          );
-
-          const crochetFingerShape =
-            hasCrochetFingerShape(landmarks);
-
-          // STEP 1: RECOGNIZE THE CROCHET STARTING POSE
-
-          if (!crochetTrackingActive && !circleLatched) {
-
-            if (isCrochetPose(landmarks)) {
-
-              crochetPoseFrames++;
-
-              status.textContent = "CHECKING CROCHET POSE";
-              gestureText.textContent = "HOLD STARTING POSITION";
-
-              details.textContent =
-                `Pose stability: ${crochetPoseFrames}/${CROCHET_CONFIRM_FRAMES}`;
-
-              if (
-                crochetPoseFrames >= CROCHET_CONFIRM_FRAMES
-              ) {
-
-                crochetTrackingActive = true;
-                resetCircle();
-
-                status.textContent = "CROCHET READY";
-                gestureText.textContent = "DRAW ONE CLOCKWISE CIRCLE";
-
-                details.textContent =
-                  "Thumb recognized. Index tracking activated.";
-
-                candidateGesture = "";
-                candidateFrames = 0;
-                stableGesture = "";
-              }
-
-            } else {
-
-              crochetPoseFrames = 0;
-
-              // Normal gesture recognition.
-
-              const gesture = classifyGesture(landmarks);
-
-              updateGesture(gesture);
-
-              status.textContent = "HAND DETECTED";
-
-              const thumb = getThumbGeometry(landmarks);
-
-              details.textContent =
-                `Thumb distance: ${thumb.nearestFinger.toFixed(2)} | ` +
-                `Outward: ${thumb.outwardScore.toFixed(2)}`;
-            }
-          }
-
-          // STEP 2: TRACK INDEX FINGER
-          // Once activated, the thumb is no longer checked.
-
-          else if (crochetTrackingActive) {
-
-            if (crochetFingerShape) {
-
-              const x = 1 - landmarks[8].x;
-              const y = landmarks[8].y;
-
-              const completed =
-                trackClockwiseCircle(x, y);
-
-              if (completed) {
-
-                crochetTrackingActive = false;
-                circleLatched = true;
-
-                status.textContent = "GESTURE DETECTED";
-                gestureText.textContent = "CROCHET MOVEMENT (S)";
-
-                details.textContent =
-                  "Clockwise circle completed. Return to a neutral hand position to rearm.";
-
-                candidateGesture = "";
-                candidateFrames = 0;
-                stableGesture = "";
-
-              } else {
-
-                status.textContent = "TRACKING MOVEMENT";
-                gestureText.textContent = "DRAW CLOCKWISE";
-
-                details.textContent =
-                  `Circle rotation: ${(circleTurn * 180 / Math.PI).toFixed(0)}°`;
-              }
-
-            } else {
-
-              // The crochet finger shape was lost before completion.
-
-              crochetTrackingActive = false;
-              crochetPoseFrames = 0;
-
+              crochetTracking = true;
               resetCircle();
 
-              status.textContent = "CROCHET CANCELLED";
-              gestureText.textContent = "RETURN TO CROCHET READY";
-              details.textContent =
-                "Starting pose lost. Make the crochet pose again.";
+              status.textContent = "TRACKING MOVEMENT";
+              gestureText.textContent = "DRAW CLOCKWISE";
             }
+
+          } else {
+
+            crochetFrames = 0;
+
+            updateGesture(classifyGesture(landmarks));
+
+            status.textContent = "HAND DETECTED";
           }
+        }
 
-          // STEP 3: WAIT FOR A NEW STARTING POSE
+        // TRACK INDEX WITHOUT CHECKING THUMB OR INDEX EXTENSION AGAIN
 
-          else if (circleLatched) {
+        else if (crochetTracking) {
 
-            if (!crochetFingerShape) {
+          const x = 1 - landmarks[8].x;
+          const y = landmarks[8].y;
 
-              circleLatched = false;
-              crochetPoseFrames = 0;
-              resetCircle();
+          const completed = trackCircle(x, y);
 
-              status.textContent = "READY";
-              gestureText.textContent = "GESTURE REARMED";
-              details.textContent =
-                "Make the crochet starting pose for another circle.";
+          if (completed) {
 
-            } else {
+            crochetTracking = false;
+            crochetLatched = true;
 
-              status.textContent = "CROCHET COMPLETE";
-              gestureText.textContent = "MOVEMENT REGISTERED";
-              details.textContent =
-                "Change your finger position to rearm.";
-            }
+            status.textContent = "SINGLE CROCHET COMPLETED";
+            gestureText.textContent = "SINGLE CROCHET COMPLETED";
+
+            details.textContent =
+              "Clockwise movement successfully recognized.";
+
+            candidateGesture = "";
+            candidateFrames = 0;
+            stableGesture = "";
+
+          } else {
+
+            status.textContent = "TRACKING MOVEMENT";
+            gestureText.textContent = "DRAW CLOCKWISE";
+
+            details.textContent =
+              `Rotation: ${(circleTurn * 180 / Math.PI).toFixed(0)}°`;
           }
+        }
 
-        } else {
+        // WAIT FOR HAND TO RESET
 
-          status.textContent = "NO HAND";
-          gestureText.textContent = "Show your hand to the camera.";
-          details.textContent = "Waiting for hand detection.";
+        else if (crochetLatched) {
 
-          resetRecognition();
+          if (!isCrochetPose(landmarks)) {
+
+            crochetLatched = false;
+            crochetFrames = 0;
+
+            resetCircle();
+
+            status.textContent = "READY";
+            gestureText.textContent = "READY FOR NEXT MOVEMENT";
+          }
         }
       }
 
-      requestAnimationFrame(detect);
+    } else {
+
+      status.textContent = "NO HAND";
+      gestureText.textContent = "Show your hand.";
+
+      latestLandmarks = null;
+      smoothedLandmarks = null;
+
+      stableGesture = "";
+      candidateGesture = "";
+      candidateFrames = 0;
+
+      crochetFrames = 0;
+      crochetTracking = false;
+      crochetLatched = false;
+
+      resetCircle();
     }
+  }
 
-    // START BUTTON
+  requestAnimationFrame(detect);
+}
 
-    startButton.addEventListener("click", startCamera);
+// BUTTON EVENTS
 
-  </script>
+calibrationButtons.open.addEventListener(
+  "click", () => capturePose("open")
+);
 
+calibrationButtons.fist.addEventListener(
+  "click", () => capturePose("fist")
+);
+
+calibrationButtons.l.addEventListener(
+  "click", () => capturePose("l")
+);
+
+calibrationButtons.crochet.addEventListener(
+  "click", () => capturePose("crochet")
+);
+
+recognitionButton.addEventListener("click", () => {
+
+  if (!Object.values(calibration).every(Boolean)) return;
+
+  recognitionEnabled = true;
+
+  status.textContent = "RECOGNITION ACTIVE";
+  gestureText.textContent = "Show a calibrated gesture.";
+
+  recognitionButton.disabled = true;
+});
+
+startButton.addEventListener("click", startCamera);
+
+</script>
 </body>
 </html>
