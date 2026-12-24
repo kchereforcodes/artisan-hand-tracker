@@ -5,7 +5,6 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ARTISAN Hand Tracker</title>
-
   <style>
     * { box-sizing: border-box; }
 
@@ -352,18 +351,20 @@
       );
 
       const indexUp = indexAngle > 145;
-      const middleUp = middleAngle > 145;
+      const middleUp = middleAngle > 140;
       const ringUp = ringAngle > 145;
       const pinkyUp = pinkyAngle > 145;
 
-      const indexCurled = indexAngle < 135;
-      const middleCurled = middleAngle < 135;
-      const ringCurled = ringAngle < 135;
-      const pinkyCurled = pinkyAngle < 135;
+      const indexCurled = indexAngle < 145;
+      const middleCurled = middleAngle < 140;
+      const ringCurled = ringAngle < 145;
+      const pinkyCurled = pinkyAngle < 145;
 
       const fourCurled =
-        indexCurled && middleCurled &&
-        ringCurled && pinkyCurled;
+        indexCurled &&
+        middleCurled &&
+        ringCurled &&
+        pinkyCurled;
 
       const upCount =
         [indexUp, middleUp, ringUp, pinkyUp]
@@ -389,39 +390,35 @@
         thumbTip
       );
 
-      const thumbSpread =
-        distance(thumbTip, landmarks[5]) >
-        palmWidth * 0.45;
+      // Thumb must be clearly separated from the index
+      // for the half-heart gesture.
+      const thumbAwayFromIndex =
+        distance(thumbTip, landmarks[5]) > palmWidth * 0.55 &&
+        distance(thumbTip, landmarks[6]) > palmWidth * 0.45;
 
-      // TWO-FINGER HEART:
-      // Index curved, middle extended, ring and pinky curled.
-      const indexBent = indexAngle < 155;
+      const thumbExtended =
+        thumbLength > palmWidth * 0.45 &&
+        thumbAngle > 95 &&
+        thumbAngle < 175 &&
+        thumbAwayFromIndex;
 
+      // TWO-FINGER HEART
+      // Curved index, mostly straight middle,
+      // curled ring and pinky.
       if (
-        indexBent &&
-        middleUp &&
+        indexAngle < 155 &&
+        middleAngle > 140 &&
         ringCurled &&
         pinkyCurled
       ) {
         return "TWO FINGER HEART";
       }
 
-      // HALF HEART:
-      // Four fingers curled, thumb extended outward.
-      const halfHeartThumb =
-        thumbLength > palmWidth * 0.45 &&
-        thumbAngle > 95 &&
-        thumbAngle < 170 &&
-        distance(thumbTip, landmarks[5]) >
-          palmWidth * 0.35 &&
-        distance(thumbTip, landmarks[8]) >
-          palmWidth * 0.40;
-
-      if (fourCurled && halfHeartThumb) {
-        return "HALF HEART";
-      }
-
       // OPEN HAND
+      const thumbSpread =
+        distance(thumbTip, landmarks[5]) >
+        palmWidth * 0.45;
+
       if (upCount >= 3 && thumbSpread) {
         return "OPEN";
       }
@@ -436,27 +433,35 @@
         return "L SIGN";
       }
 
-      // CLOSED FIST
+      // CLOSED FIST — CHECK BEFORE HALF HEART
+      // The thumb is alongside the index rather than
+      // extended away from the palm.
       const palmCenter = {
         x: (landmarks[0].x + landmarks[9].x) / 2,
         y: (landmarks[0].y + landmarks[9].y) / 2
       };
 
       function curledForFist(angle, tipIndex) {
-        const tipNearPalm =
+        return (
+          angle < 155 ||
           distance(landmarks[tipIndex], palmCenter) <
-          palmWidth * 1.15;
-
-        return angle < 150 || tipNearPalm;
+            palmWidth * 1.25
+        );
       }
 
-      if (
+      const fistFingers =
         curledForFist(indexAngle, 8) &&
         curledForFist(middleAngle, 12) &&
         curledForFist(ringAngle, 16) &&
-        curledForFist(pinkyAngle, 20)
-      ) {
+        curledForFist(pinkyAngle, 20);
+
+      if (fistFingers && !thumbExtended) {
         return "FIST";
+      }
+
+      // HALF HEART
+      if (fourCurled && thumbExtended) {
+        return "HALF HEART";
       }
 
       return "UNRECOGNIZED";
