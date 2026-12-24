@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -171,6 +172,24 @@
     const CIRCLE_TIMEOUT = 3500;
     const CIRCLE_COOLDOWN = 900;
 
+    // WAVE DETECTION VARIABLES
+    let waveDirection = 0;
+    let waveExtremeX = null;
+    let waveLastX = null;
+    let waveReversals = 0;
+    let waveStartedAt = 0;
+    let waveMinX = Infinity;
+    let waveMaxX = -Infinity;
+
+    let waveCooldownUntil = 0;
+    let helloUntil = 0;
+
+    const WAVE_REVERSAL_DISTANCE = 0.065;
+    const WAVE_MIN_RANGE = 0.12;
+    const WAVE_TIMEOUT = 1800;
+    const WAVE_COOLDOWN = 2500;
+    const HELLO_DURATION = 2200;
+
     async function initializeTracker() {
       status.textContent = "LOADING MODEL";
       details.textContent = "Preparing MediaPipe...";
@@ -303,7 +322,7 @@
       ) {
         stableGesture = candidateGesture;
 
-        if (!hookMode) {
+        if (!hookMode && performance.now() >= helloUntil) {
           gestureText.textContent = stableGesture;
         }
 
@@ -325,7 +344,119 @@
       }
     }
 
-    // TRACK INDEX FINGER FOR CLOCKWISE MOTION
+    // RESET WAVE TRACKING
+    function resetWaveTracking() {
+      waveDirection = 0;
+      waveExtremeX = null;
+      waveLastX = null;
+      waveReversals = 0;
+      waveStartedAt = 0;
+      waveMinX = Infinity;
+      waveMaxX = -Infinity;
+    }
+
+    // DETECT OPEN-PALM LEFT-RIGHT WAVING
+    // Runs independently of crochet mode.
+    function trackWave(landmarks, gesture) {
+      const now = performance.now();
+
+      if (gesture !== "OPEN") {
+        resetWaveTracking();
+        return;
+      }
+
+      if (now < waveCooldownUntil) {
+        return;
+      }
+
+      // Use the center of the palm for steadier tracking.
+      const palmCenter = landmarks[9];
+      const x = 1 - palmCenter.x;
+
+      if (waveLastX === null) {
+        waveLastX = x;
+        waveExtremeX = x;
+        waveStartedAt = now;
+        waveMinX = x;
+        waveMaxX = x;
+        return;
+      }
+
+      if (now - waveStartedAt > WAVE_TIMEOUT) {
+        resetWaveTracking();
+
+        waveLastX = x;
+        waveExtremeX = x;
+        waveStartedAt = now;
+        waveMinX = x;
+        waveMaxX = x;
+        return;
+      }
+
+      waveMinX = Math.min(waveMinX, x);
+      waveMaxX = Math.max(waveMaxX, x);
+
+      const delta = x - waveLastX;
+
+      // Ignore tiny tracking fluctuations.
+      if (Math.abs(delta) > 0.008) {
+        const newDirection = delta > 0 ? 1 : -1;
+
+        if (waveDirection === 0) {
+          waveDirection = newDirection;
+          waveExtremeX = x;
+        }
+
+        else if (newDirection === waveDirection) {
+          waveExtremeX = x;
+        }
+
+        else {
+          const reversalDistance =
+            Math.abs(x - waveExtremeX);
+
+          if (reversalDistance >= WAVE_REVERSAL_DISTANCE) {
+            waveReversals++;
+            waveDirection = newDirection;
+            waveExtremeX = x;
+
+            if (
+              waveReversals >= 2 &&
+              waveMaxX - waveMinX >= WAVE_MIN_RANGE
+            ) {
+              triggerWave();
+              return;
+            }
+          }
+        }
+      }
+
+      waveLastX = x;
+    }
+
+    // WAVE RECOGNIZED
+    function triggerWave() {
+      const now = performance.now();
+
+      console.log("COMMAND: WAVE");
+
+      status.textContent = "ARTISAN WAVING";
+
+      gestureText.textContent = "HELLO!";
+
+      details.textContent =
+        "ARTISAN is waving hello.";
+
+      // Keep HELLO visible briefly.
+      helloUntil = now + HELLO_DURATION;
+
+      // Prevent one continuous wave from triggering repeatedly.
+      waveCooldownUntil = now + WAVE_COOLDOWN;
+
+      resetWaveTracking();
+    }
+
+    // ORIGINAL CLOCKWISE CIRCLE TRACKING
     function trackClockwiseCircle(landmarks) {
       if (!hookMode) {
         return;
@@ -347,7 +478,6 @@
 
       circlePoints.push(point);
 
-      // Remove points older than the tracking window.
       circlePoints = circlePoints.filter(
         p => now - p.time <= CIRCLE_TIMEOUT
       );
@@ -447,7 +577,6 @@
       details.textContent =
         "Draw another clockwise circle.";
 
-      // Clear previous movement for the next stitch.
       circlePoints = [];
 
       circleCooldown =
@@ -498,11 +627,18 @@
 
           updateGesture(gesture);
 
+          // WAVE DETECTION WORKS EVEN IN CROCHET MODE.
+          trackWave(landmarks, gesture);
+
           if (hookMode) {
             trackClockwiseCircle(landmarks);
           }
 
-          if (!hookMode) {
+          if (performance.now() < helloUntil) {
+            // Preserve HELLO while the greeting is displayed.
+          }
+
+          else if (!hookMode) {
             status.textContent = "HAND DETECTED";
 
             details.textContent =
@@ -510,13 +646,15 @@
           }
 
         } else {
-          status.textContent = "NO HAND";
+          if (performance.now() >= helloUntil) {
+            status.textContent = "NO HAND";
 
-          gestureText.textContent =
-            "Show your hand to the camera.";
+            gestureText.textContent =
+              "Show your hand to the camera.";
 
-          details.textContent =
-            "Waiting for hand detection.";
+            details.textContent =
+              "Waiting for hand detection.";
+          }
 
           candidateGesture = "";
           candidateFrames = 0;
@@ -524,6 +662,7 @@
 
           hookMode = false;
           circlePoints = [];
+          resetWaveTracking();
         }
       }
 
