@@ -1,9 +1,11 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ARTISAN Hand Tracker</title>
+
   <style>
     * { box-sizing: border-box; }
 
@@ -173,13 +175,13 @@
     let hookMode = false;
 
     // START EACH NEW SESSION AT ZERO
-let crochetCount = 0;
+    let crochetCount = 0;
 
-try {
-  localStorage.setItem("artisanCrochetCount", "0");
-} catch (error) {
-  console.warn("Could not reset crochet count:", error);
-}
+    try {
+      localStorage.removeItem("artisanCrochetCount");
+    } catch (error) {
+      console.warn("Could not reset crochet count:", error);
+    }
 
     function updateCounterDisplay() {
       counter.textContent =
@@ -430,10 +432,10 @@ try {
         return "TWO FINGER HEART";
       }
 
-      // OPEN HAND
+      // OPEN HAND — MORE TOLERANT DURING L-TO-OPEN TRANSITION
       const thumbSpread =
         distance(thumbTip, landmarks[5]) >
-        palmWidth * 0.45;
+        palmWidth * 0.35;
 
       if (upCount >= 3 && thumbSpread) {
         return "OPEN";
@@ -504,24 +506,23 @@ try {
 
       stableGesture = candidateGesture;
 
-      // OPEN HAND
+      // OPEN HAND — EXITS HOOK MODE
       if (stableGesture === "OPEN") {
+        hookMode = false;
+
+        resetCircle();
+        resetWaveTracking();
+
         heartDisplayUntil = 0;
         heartAnimation.classList.remove("show");
 
-        resetWaveTracking();
+        status.textContent = "HAND DETECTED";
+        gestureText.textContent = "OPEN HAND DETECTED";
 
-        status.textContent = hookMode
-          ? "HOOK GRIP ACTIVE"
-          : "HAND DETECTED";
+        details.textContent =
+          "Open hand recognized. Previous gesture cleared.";
 
-        gestureText.textContent = hookMode
-          ? "ARTISAN HOLDING HOOK — DRAW CLOCKWISE"
-          : "OPEN HAND DETECTED";
-
-        details.textContent = hookMode
-          ? getReadyMessage()
-          : "Open hand recognized. Previous gesture cleared.";
+        console.log("COMMAND: OPEN");
 
         return;
       }
@@ -837,16 +838,6 @@ try {
       // ONLY THIS FUNCTION INCREMENTS THE COUNTER.
       crochetCount++;
 
-      // SAVE COUNTER
-      try {
-        localStorage.setItem(
-          "artisanCrochetCount",
-          String(crochetCount)
-        );
-      } catch (error) {
-        console.warn("Could not save crochet count:", error);
-      }
-
       console.log("COMMAND: S");
       console.log("Single crochet number:", crochetCount);
 
@@ -915,7 +906,8 @@ try {
             if (
               gesture === "TWO FINGER HEART" ||
               gesture === "HALF HEART" ||
-              gesture === "FIST"
+              gesture === "FIST" ||
+              gesture === "OPEN"
             ) {
               resetCircle();
             } else {
